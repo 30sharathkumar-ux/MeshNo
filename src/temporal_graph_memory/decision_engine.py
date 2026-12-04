@@ -52,6 +52,20 @@ class Trust(Record):
     confidence_cap: Score = 1.0
 
 
+class CascadePolicy(Record):
+    strong: Score = 0.8
+    medium: Score = 0.4
+    alternative_minimum: Score = 0.6
+    max_depth: int = Field(default=8, ge=0)
+    max_nodes: int = Field(default=256, ge=0)
+
+    @model_validator(mode="after")
+    def ordered(self) -> CascadePolicy:
+        if self.medium >= self.strong:
+            raise ValueError("medium must be below strong")
+        return self
+
+
 class Policy(Record):
     version: str = Field(min_length=1)
     minimum_confidence: Score
@@ -61,6 +75,7 @@ class Policy(Record):
     tie_breakers: tuple[TieBreaker, ...]
     ambiguous_action: Literal["ASK", "QUARANTINE"]
     judge_enabled: bool = False
+    cascade: CascadePolicy = Field(default_factory=CascadePolicy)
 
     @field_validator("tie_breakers")
     @classmethod

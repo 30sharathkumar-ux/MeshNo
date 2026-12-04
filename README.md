@@ -61,6 +61,9 @@ to check the policy table and graph round trips for all six actions.
 
 ## Transactional writes
 
+The [dependency guide](docs/dependencies.md) covers declaring support, cascade
+reports, policy thresholds, and restoring a dependent claim to active status.
+
 The [bi-temporal query guide](docs/temporal.md) covers valid-time and
 recorded-time reads, corrections, and gaps in the timeline. Historical
 recorded-time snapshots use `TemporalReader.value_known_at`; the schema's

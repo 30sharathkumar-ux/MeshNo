@@ -1,8 +1,10 @@
 """A write plan is submitted as one FalkorDB query. All labels and edge types are static."""
 
 HEAD = """
-MATCH (r:Ruling {slot_id:$slot_id})
-RETURN r.revision, r.logical_head, r.created_at ORDER BY r.revision DESC LIMIT 1
+MATCH (clock:SchemaVersion {version:1})
+OPTIONAL MATCH (r:Ruling {slot_id:$slot_id})
+RETURN r.revision, r.logical_head, r.created_at, coalesce(clock.write_epoch,0)
+ORDER BY r.revision DESC LIMIT 1
 """
 
 CLAIMS = """
@@ -19,12 +21,16 @@ RETURN properties(c) ORDER BY c.claim_id LIMIT 1
 """
 
 COMMIT = """
+MATCH (clock:SchemaVersion {version:1})
+WHERE NOT $guard_epoch OR coalesce(clock.write_epoch,0)=$epoch
+WITH clock
 OPTIONAL MATCH (taken:Ruling {turn_key:$turn})
-WITH taken WHERE taken IS NULL
+WITH clock,taken WHERE taken IS NULL
 OPTIONAL MATCH (receipt:Ruling {request_key:$request})
-WITH receipt WHERE receipt IS NULL
+WITH clock,receipt WHERE receipt IS NULL
 OPTIONAL MATCH (prior:Predicate {name:$attribute})
-WITH prior WHERE (prior IS NULL AND $no_predicate) OR properties(prior) = $snapshot
+WITH clock,prior WHERE (prior IS NULL AND $no_predicate) OR properties(prior) = $snapshot
+SET clock.write_epoch=coalesce(clock.write_epoch,0)+1
 MERGE (p:Predicate {name:$attribute})
 ON CREATE SET p += $definition
 CREATE (r:Ruling)
@@ -110,6 +116,19 @@ CALL {
 }
 CALL {
     WITH r
+    UNWIND $branches AS branch
+    CREATE (audit:Ruling) SET audit=branch.fields
+    CREATE (audit)-[:TRIGGERED_BY]->(r)
+    WITH audit,branch
+    MATCH (dependent:Claim) WHERE dependent.claim_id IN branch.ids
+    WITH audit,dependent,[item IN branch.changes WHERE item.id=dependent.claim_id | item.status][0]
+         AS next_status
+    SET dependent.status=next_status
+    CREATE (dependent)-[:RULED_BY]->(audit)
+    RETURN count(dependent) AS branch_writes
+}
+CALL {
+    WITH r
     MATCH ()-[lineage:RETIRES|REFINES|CORRECTS]->() WHERE lineage.ruling_id IN $reversals
     SET lineage.reversed_by=r.ruling_id
     RETURN count(lineage) AS lineage_reversed
@@ -133,6 +152,7 @@ SET r.ruling_id = CASE WHEN claims_written=size($claims) AND sources_written=siz
     AND tails_written=size($tails) AND claims_updated=size($patches)
     AND links_written=size($links) AND claims_linked=size($affected)
     AND disputes_updated>=size($disputes) AND reversed=size($reversals) AND overlaps=0
+    AND branch_writes=$branch_count
     THEN r.ruling_id ELSE null END,
     r.turn_key=$turn, r.request_key=$request
 RETURN r.result

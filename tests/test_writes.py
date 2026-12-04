@@ -1,23 +1,17 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
 from pathlib import Path
 from threading import Barrier, local
 from uuid import uuid4
 
 import pytest
-from falkordb import FalkorDB
 from hypothesis import given
 from hypothesis import settings as hypothesis_settings
 from hypothesis import strategies as st
 from redis.exceptions import ResponseError
 
 from temporal_graph_memory import write_queries as queries
-from temporal_graph_memory.config import Settings
 from temporal_graph_memory.decision_engine import Policy
-from temporal_graph_memory.graph_store import FalkorDBGraphStore
-from temporal_graph_memory.predicate_registry import PredicateRegistry
-from temporal_graph_memory.schema import apply_migrations
 from temporal_graph_memory.schema_queries import CLAIMS_FIRST_RECORDED_BY
 from temporal_graph_memory.slots import SlotKey
 from temporal_graph_memory.temporal import TemporalReader
@@ -32,29 +26,6 @@ from temporal_graph_memory.writes import (
 
 ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.integration
-
-
-@pytest.fixture(scope="module")
-def store():
-    settings = replace(Settings.from_env(), falkordb_graph="write_test_" + uuid4().hex)
-    db = FalkorDBGraphStore(settings)
-    db.connect()
-    try:
-        apply_migrations(db)
-        PredicateRegistry.from_yaml(db, ROOT / "settings/predicates.yaml")
-        yield db
-    finally:
-        client = FalkorDB(host=settings.falkordb_host, port=settings.falkordb_port)
-        try:
-            client.select_graph(settings.falkordb_graph).delete()
-        finally:
-            client.close()
-            db.close()
-
-
-@pytest.fixture
-def writer(store):
-    return ClaimWriter(store, Policy.load(ROOT / "settings/rulings.yaml"), clock=lambda: 100)
 
 
 def request(entity, value="3.12", start=10, **kw):

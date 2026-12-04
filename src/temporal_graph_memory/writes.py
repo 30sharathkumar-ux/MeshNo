@@ -14,10 +14,12 @@ from pydantic import Field, ValidationError, field_validator
 from redis.exceptions import ResponseError
 
 from temporal_graph_memory import write_queries as queries
+from temporal_graph_memory.cascade import CascadeReport, plan_cascade
 from temporal_graph_memory.decision_engine import Assertion, Policy, Record, Score, Tier, Trust
 from temporal_graph_memory.graph_store import GraphStore
 from temporal_graph_memory.predicate_registry import PredicateDefinition, PredicateRegistry
 from temporal_graph_memory.rulings import RelationJudge, build_ruling
+from temporal_graph_memory.schema import validate_dependency_strength
 from temporal_graph_memory.slots import SlotKey
 from temporal_graph_memory.values import encode_value, value_text
 
@@ -164,12 +166,16 @@ class ClaimWriter:
         self.attempts = attempts
         self.judge = judge
 
-    def _head(self, slot_id: str) -> tuple[int, str, int]:
+    def _head(self, slot_id: str) -> tuple[int, str, int, int]:
         rows = self.store.run(queries.HEAD, {"slot_id": slot_id}).rows
+        if not rows:
+            raise InvalidWrite("Apply graph migrations before writing claims")
+        revision, identifier, recorded, epoch = rows[0]
         return (
-            (int(str(rows[0][0])), str(rows[0][1]), int(str(rows[0][2])))
-            if rows
-            else (0, "", -(2**63))
+            int(str(revision or 0)),
+            str(identifier or ""),
+            int(str(recorded)) if recorded is not None else -(2**63),
+            int(str(epoch)),
         )
 
     def _claims(self, slot: SlotKey) -> dict[str, Properties]:
@@ -195,7 +201,7 @@ class ClaimWriter:
         slot: SlotKey,
         definition: PredicateDefinition,
         snapshot: Properties | None,
-        head: tuple[int, str, int],
+        head: tuple[int, str, int, int],
         mutation: Mutation,
         result: WriteResult,
         metadata: Properties,
@@ -206,6 +212,36 @@ class ClaimWriter:
         restored_head: str = "",
     ) -> WriteResult:
         slot_id = _slot_id(slot)
+        roots = [
+            p["id"]
+            for p in mutation.patches
+            if p["fields"].get("status") in {"RETIRED", "QUARANTINED"}
+        ]
+        roots.extend(c["claim_id"] for c in mutation.claims if c["status"] == "QUARANTINED")
+        correction = metadata.get("correction_target")
+        if result.action == "CORRECT" and correction:
+            roots.append(correction)
+        branches: list[Properties] = []
+        if roots:
+            dates = [
+                p["fields"]["valid_to"]
+                for p in mutation.patches
+                if p["fields"].get("status") == "RETIRED"
+                and p["fields"].get("valid_to") is not None
+            ]
+            report = plan_cascade(
+                self.store, result.ruling_id, roots, min(dates, default=now), self.policy.cascade
+            )
+            metadata["cascade_report"] = report.model_dump_json()
+            changes = {
+                entry.claim_id: (entry.previous, entry.current)
+                for entry in report.entries
+                if entry.previous != entry.current
+            }
+            branches = self._cascade_branches(slot, result.ruling_id, changes, mutation, now)
+        if reverses:
+            branches.extend(self._reverse_branches(reverses, result.ruling_id, now))
+        result = result.model_copy(update={"updated": tuple(p["id"] for p in mutation.patches)})
         turn = f"{slot_id}/{result.revision}"
         fields = {
             **metadata,
@@ -228,6 +264,10 @@ class ClaimWriter:
             "prior_disputes": json.dumps(mutation.prior_disputes),
         }
         params = {
+            "epoch": head[3],
+            "guard_epoch": bool(roots or branches or result.action == "CLEAR_DEPENDENCY"),
+            "branches": branches,
+            "branch_count": sum(len(b["ids"]) for b in branches),
             "ruling": fields,
             "turn": turn,
             "attribute": slot.attribute,
@@ -253,7 +293,7 @@ class ClaimWriter:
             replay = self._receipt(request, fingerprint)
             if replay:
                 return replay
-            if self._head(slot_id)[0] != head[0]:
+            if self._head(slot_id) != head:
                 raise WriteContention("Slot revision changed") from None
             raise CommitRejected("The database rejected the write plan and rolled it back") from exc
         if not committed.rows:
@@ -262,6 +302,196 @@ class ClaimWriter:
                 return replay
             raise WriteContention("Slot revision or predicate definition changed")
         return result
+
+    def _branch(
+        self,
+        slot: SlotKey,
+        trigger: str,
+        changes: dict[str, tuple[str, str]],
+        now: int,
+        reverse: Properties | None = None,
+    ) -> Properties:
+        slot_id = _slot_id(slot)
+        head = self._head(slot_id)
+        if reverse and head[1] != reverse["ruling_id"]:
+            raise ReviewUnavailable("Undo later rulings in the dependent slot first")
+        identifier = uuid4().hex
+        receipt = WriteResult(
+            ruling_id=identifier,
+            action="CASCADE_UNDO" if reverse else "CASCADE",
+            revision=head[0] + 1,
+            claim_id=None,
+            created=(),
+            updated=tuple(changes),
+            reasons=(f"Dependency status changed by ruling {trigger}",),
+        )
+        return {
+            "ids": list(changes),
+            "changes": [{"id": k, "status": v[1]} for k, v in changes.items()],
+            "fields": {
+                "ruling_id": identifier,
+                "action": receipt.action,
+                "reasons": list(receipt.reasons),
+                "revision": receipt.revision,
+                "turn_key": f"{slot_id}/{receipt.revision}",
+                "slot_id": slot_id,
+                "entity": slot.entity,
+                "attribute": slot.attribute,
+                "scope": slot.scope_json,
+                "created_at": max(now, head[2]),
+                "policy_version": self.policy.version,
+                "parent_head": head[1],
+                "logical_head": reverse["parent_head"] if reverse else identifier,
+                "result": receipt.model_dump_json(),
+                "inputs_hash": _digest([trigger, changes]),
+                "before": json.dumps(
+                    [{"id": k, "fields": {"status": v[0]}} for k, v in changes.items()]
+                ),
+            },
+        }
+
+    def _cascade_branches(
+        self,
+        primary: SlotKey,
+        trigger: str,
+        changes: dict[str, tuple[str, str]],
+        mutation: Mutation,
+        now: int,
+    ) -> list[Properties]:
+        groups: dict[SlotKey, dict[str, tuple[str, str]]] = {}
+        rows = (
+            self.store.run(
+                "MATCH (c:Claim) WHERE c.claim_id IN $ids "
+                "RETURN c.claim_id,c.entity_id,c.predicate,c.scope",
+                {"ids": list(changes)},
+            ).rows
+            if changes
+            else ()
+        )
+        for claim, entity, name, scope in rows:
+            slot = SlotKey.from_parts(str(entity), str(name), json.loads(str(scope)))
+            old, new = changes[str(claim)]
+            if slot == primary:
+                mutation.change({"claim_id": claim, "status": old}, status=new)
+            else:
+                groups.setdefault(slot, {})[str(claim)] = (old, new)
+        return [self._branch(slot, trigger, updates, now) for slot, updates in groups.items()]
+
+    def _reverse_branches(self, original: str, trigger: str, now: int) -> list[Properties]:
+        branches = []
+        rows = self.store.run(
+            "MATCH (a:Ruling)-[:TRIGGERED_BY]->(:Ruling {ruling_id:$id}) RETURN properties(a)",
+            {"id": original},
+        ).rows
+        for (audit,) in rows:
+            if not isinstance(audit, dict):
+                raise InvalidWrite("Invalid cascade audit record")
+            slot = SlotKey.from_parts(
+                audit["entity"], audit["attribute"], json.loads(audit["scope"])
+            )
+            before = json.loads(audit["before"])
+            current = self._claims(slot)
+            if any(p["id"] not in current for p in before):
+                raise ReviewUnavailable("A dependent was retracted after this cascade")
+            changes = {p["id"]: (current[p["id"]]["status"], p["fields"]["status"]) for p in before}
+            branches.append(self._branch(slot, trigger, changes, now, audit))
+        return branches
+
+    def depends_on(self, dependent_claim: str, supporting_claim: str, strength: float) -> None:
+        validate_dependency_strength(strength)
+        if dependent_claim == supporting_claim:
+            raise InvalidWrite("A claim cannot support itself")
+        rows = self.store.run(
+            """
+            MATCH (d:Claim {claim_id:$dependent}), (s:Claim {claim_id:$support}),
+                  (clock:SchemaVersion {version:1})
+            WHERE d.retracted_at IS NULL AND s.retracted_at IS NULL AND s.status='ACTIVE'
+              AND coalesce(s.contested_only,false)=false
+            MERGE (d)-[e:DEPENDS_ON]->(s) SET e.strength=$weight,
+                clock.write_epoch=coalesce(clock.write_epoch,0)+1 RETURN e.strength
+        """,
+            {"dependent": dependent_claim, "support": supporting_claim, "weight": strength},
+        ).rows
+        if not rows:
+            raise InvalidWrite(
+                "Dependency requires an existing dependent and an active supporting claim"
+            )
+
+    def run_cascade(self, ruling_id: str) -> CascadeReport:
+        """Replay returns the immutable report already committed with the trigger."""
+        record = self._record(ruling_id)
+        if not record.get("cascade_report"):
+            raise MissingRecord("This ruling did not trigger a cascade")
+        return CascadeReport.model_validate_json(record["cascade_report"])
+
+    def quarantine_claim(self, claim_id: str, reason: str) -> WriteResult:
+        return self._change_health(claim_id, reason, "QUARANTINED", False)
+
+    def clear_dependency_status(
+        self, claim_id: str, reason: str, *, recomputed: bool = False
+    ) -> WriteResult:
+        return self._change_health(claim_id, reason, "ACTIVE", recomputed)
+
+    def _change_health(
+        self, claim_id: str, reason: str, status: str, recomputed: bool
+    ) -> WriteResult:
+        if not reason.strip():
+            raise InvalidWrite("Supply a reason for the status change")
+        rows = self.store.run(
+            "MATCH (c:Claim {claim_id:$id}) RETURN c.entity_id,c.predicate,c.scope",
+            {"id": claim_id},
+        ).rows
+        if not rows:
+            raise MissingRecord("Unknown claim")
+        entity, attribute, scope = rows[0]
+        slot, definition, snapshot = self.registry.prepare_slot(
+            str(entity), str(attribute), json.loads(str(scope))
+        )
+        head = self._head(_slot_id(slot))
+        now = max(head[2], self.clock())
+        claim = self._claims(slot).get(claim_id)
+        if not claim or claim["status"] in {"RETIRED", "QUARANTINED"}:
+            raise ReviewUnavailable("Claim is already retired, quarantined or retracted")
+        if status == "ACTIVE":
+            if claim["status"] not in {"STALE", "UNCERTAIN", "NEEDS_RECOMPUTE"}:
+                raise ReviewUnavailable("Claim has no dependency status to clear")
+            if (
+                not recomputed
+                and not self.store.run(
+                    """
+                MATCH (:Claim {claim_id:$id})-[e:DEPENDS_ON]->(s:Claim)
+                WHERE e.strength >= $minimum AND s.status='ACTIVE' AND s.retracted_at IS NULL
+                  AND coalesce(s.contested_only,false)=false AND s.valid_from <= $at
+                  AND (s.valid_to IS NULL OR $at<s.valid_to) RETURN s.claim_id LIMIT 1
+            """,
+                    {"id": claim_id, "minimum": self.policy.cascade.alternative_minimum, "at": now},
+                ).rows
+            ):
+                raise ReviewUnavailable("Recomputation or valid alternative support is required")
+        plan = Mutation()
+        plan.change(claim, status=status)
+        identifier = uuid4().hex
+        result = WriteResult(
+            ruling_id=identifier,
+            action="QUARANTINE" if status == "QUARANTINED" else "CLEAR_DEPENDENCY",
+            revision=head[0] + 1,
+            claim_id=claim_id,
+            created=(),
+            updated=(claim_id,),
+            reasons=(reason,),
+        )
+        return self._write(
+            slot=slot,
+            definition=definition,
+            snapshot=snapshot,
+            head=head,
+            mutation=plan,
+            result=result,
+            metadata={"inputs_hash": _digest([claim_id, status, reason, recomputed, head])},
+            request="status/" + identifier,
+            fingerprint=identifier,
+            now=now,
+        )
 
     def ingest_claim(self, request: IngestRequest) -> WriteResult:
         payload = request.model_dump(mode="json")
@@ -532,6 +762,8 @@ class ClaimWriter:
         if replay:
             return replay
         original = self._record(ruling_id)
+        if original["action"] in {"CASCADE", "CASCADE_UNDO"}:
+            raise ReviewUnavailable("Undo the triggering ruling to reverse a cascade")
         head = self._head(original["slot_id"])
         if head[1] != ruling_id or original["action"] == "UNDO":
             raise ReviewUnavailable("Undo the later slot rulings first")

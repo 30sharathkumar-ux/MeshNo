@@ -1,4 +1,4 @@
-version: meshno-1
+version: meshno-2
 minimum_confidence: 0.45
 minimum_replacement_confidence: 0.70
 use_inferred_date_for_precedence: false
@@ -6,3 +6,9 @@ allow_inference_to_establish_change: false
 tie_breakers: [effective_date, trust_tier, explicit_user]
 ambiguous_action: ASK
 judge_enabled: false
+cascade:
+  strong: 0.8
+  medium: 0.4
+  alternative_minimum: 0.6
+  max_depth: 8
+  max_nodes: 256

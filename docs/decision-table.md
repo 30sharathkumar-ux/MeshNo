@@ -4,7 +4,7 @@ The caller supplies an assertion, the accepted claim intervals visible in one re
 
 `classify(new_claim, existing_claims, registry)` consumes an in-memory mapping keyed by canonical attribute. `decide(relation, trust, policy)` returns the action and planned interval edits. Both functions can be replayed offline.
 
-| Condition in evaluation order | Relation | Action under meshno-1 |
+| Condition in evaluation order | Relation | Action under meshno-2 |
 |---|---|---|
 | Capped confidence below 0.45 | Any | QUARANTINE |
 | Incoming interval is empty | UNRELATED | NOOP |
