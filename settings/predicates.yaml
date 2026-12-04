@@ -1,0 +1,44 @@
+unknown_policy: auto-register
+predicates:
+  - name: python_version
+    cardinality: single
+    value_type: string
+    normalizer: trim
+    scope_dimensions: [env, region, tenant]
+    refinement_comparator: version-prefix
+    default_policy_hints: {prefer_explicit_effective_date: true}
+  - name: owner
+    cardinality: multi
+    value_type: string
+    normalizer: trim
+    scope_dimensions: [env, tenant]
+    refinement_comparator: none
+    default_policy_hints: {}
+  - name: deploy_region
+    cardinality: multi
+    value_type: string
+    normalizer: casefold
+    scope_dimensions: [env, tenant]
+    refinement_comparator: none
+    default_policy_hints: {}
+  - name: db_engine
+    cardinality: single
+    value_type: string
+    normalizer: casefold
+    scope_dimensions: [env, region, tenant]
+    refinement_comparator: none
+    default_policy_hints: {}
+  - name: on_call
+    cardinality: single
+    value_type: string
+    normalizer: trim
+    scope_dimensions: [region, tenant]
+    refinement_comparator: none
+    default_policy_hints: {}
+  - name: replica_range
+    cardinality: single
+    value_type: numeric-range
+    normalizer: trim
+    scope_dimensions: [env, region, tenant]
+    refinement_comparator: numeric-range-narrowing
+    default_policy_hints: {}

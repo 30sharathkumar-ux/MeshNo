@@ -29,6 +29,36 @@ The graph model, migration behavior, invariants, indexes, and parameterized
 Cypher examples are documented in [docs/schema.md](docs/schema.md). The API and
 MCP server apply graph migrations at startup.
 
+## Predicate registry
+
+Load the software-ops definitions into a running FalkorDB instance.
+
+```sh
+python -m temporal_graph_memory.predicate_registry settings/predicates.yaml
+```
+
+Calling `PredicateRegistry.from_yaml(store, path)` loads the same definitions and
+applies the YAML's `unknown_policy` to that registry instance. Use `reject` to
+raise `UnknownPredicateError`, `ask` to raise `PredicateChoiceRequired` with a
+question for the caller, or `auto-register` (the default) to create an unscoped
+multi-valued string predicate and log a warning.
+
+`resolve_slot` returns a `SlotKey` and its stored definition. Slot keys casefold
+and collapse whitespace in the entity, attribute, scope keys, and scope values.
+Scope dimensions must be declared by the predicate. The empty scope is `{}`.
+Claim producers should store the key's `entity`, `attribute`, and `scope_json`.
+
+`validate_claim_window` applies the stored cardinality to the existing temporal
+overlap check. Change `cardinality: single` to `cardinality: multi` and reload the
+YAML to allow overlapping values in that slot. Reloading upserts the listed
+definitions and leaves existing claims and unlisted definitions intact. Value
+types, comparators, and policy hints are available to the decision engine.
+
+The [decision table](docs/decision-table.md) describes the pure classifier,
+versioned policy, time-window edits, optional judge, and ruling persistence.
+Run `python -m pytest tests/test_decision_engine.py -q` with FalkorDB running
+to check the policy table and graph round trips for all six actions.
+
 Configuration is read from environment variables: `APP_ENV`, `LOG_LEVEL`,
 `FALKORDB_HOST`, `FALKORDB_PORT`, and `FALKORDB_GRAPH`. Defaults are suitable
 for local development. Do not put credentials or production secrets in this

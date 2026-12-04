@@ -1,0 +1,39 @@
+{
+  "additionalProperties": false,
+  "description": "Use model_json_schema() for the wire contract and validate raw JSON on receipt.",
+  "properties": {
+    "suggested_relation": {
+      "enum": [
+        "SAME",
+        "REFINES",
+        "CONTRADICTS",
+        "undetermined"
+      ],
+      "title": "Suggested Relation",
+      "type": "string"
+    },
+    "recommendation": {
+      "enum": [
+        "keep_new",
+        "keep_old",
+        "keep_both",
+        "undetermined"
+      ],
+      "title": "Recommendation",
+      "type": "string"
+    },
+    "reason": {
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Reason",
+      "type": "string"
+    }
+  },
+  "required": [
+    "suggested_relation",
+    "recommendation",
+    "reason"
+  ],
+  "title": "JudgeAdvice",
+  "type": "object"
+}
