@@ -30,4 +30,4 @@ The caller supplies an assertion, the accepted claim intervals visible in one re
 
 **Optional judge.** Inject a `RelationJudge` and enable it in YAML to attach a suggested classification and resolution to an ASK ruling. The bundled stub abstains. Advice is validated against the [strict JSON contract](judge-advice.schema.json). Transport failures and invalid responses leave the question available for human review.
 
-Phase 4 persists the ruling. Applying the interval edits, refinement edge, and claim status together belongs to the transactional ingestion phase.
+Use the [transactional writer](write-path.md) to apply the interval edits, lineage edges, claim status, and ruling together.

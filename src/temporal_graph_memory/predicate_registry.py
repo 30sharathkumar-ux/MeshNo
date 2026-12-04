@@ -33,7 +33,7 @@ SET p.cardinality = definition.cardinality,
 _LOOKUP = """
 MATCH (p:Predicate {name: $name})
 RETURN p.name, p.cardinality, p.value_type, p.normalizer, p.scope_dimensions,
-       p.refinement_comparator, p.default_policy_hints
+       p.refinement_comparator, p.default_policy_hints, properties(p)
 """
 
 _REGISTER_UNKNOWN = """
@@ -147,14 +147,29 @@ class PredicateRegistry:
     def resolve_slot(
         self, entity: str, attribute: str, scope: Mapping[str, str] | None = None
     ) -> tuple[SlotKey, PredicateDefinition]:
+        slot, definition, snapshot = self.prepare_slot(entity, attribute, scope)
+        if snapshot is None:
+            rows = self._store.run(_REGISTER_UNKNOWN, definition.graph_properties()).rows
+            definition = PredicateDefinition.from_graph(rows[0])
+            self._validate_scope(slot, definition)
+        return slot, definition
+
+    def prepare_slot(
+        self, entity: str, attribute: str, scope: Mapping[str, str] | None = None
+    ) -> tuple[SlotKey, PredicateDefinition, dict[str, object] | None]:
+        """Read a definition or propose its creation in the caller's transaction."""
         slot = SlotKey.from_parts(entity, attribute, scope)
         rows = self._store.run(_LOOKUP, {"name": slot.attribute}).rows
         if rows:
-            definition = PredicateDefinition.from_graph(rows[0])
+            definition = PredicateDefinition.from_graph(rows[0][:7])
+            snapshot = rows[0][7]
+            if not isinstance(snapshot, dict):
+                raise ValueError("Expected stored predicate properties")
         else:
             definition = self._resolve_unknown(slot)
+            snapshot = None
         self._validate_scope(slot, definition)
-        return slot, definition
+        return slot, definition, snapshot
 
     @staticmethod
     def _validate_scope(slot: SlotKey, definition: PredicateDefinition) -> None:
@@ -184,8 +199,7 @@ class PredicateRegistry:
         self._logger.warning(
             "Auto-registering unknown predicate %r as multi-valued", slot.attribute
         )
-        rows = self._store.run(_REGISTER_UNKNOWN, default.graph_properties()).rows
-        return PredicateDefinition.from_graph(rows[0])
+        return default
 
     def validate_claim_window(
         self, candidate: ClaimRecord, existing: Sequence[ClaimRecord]

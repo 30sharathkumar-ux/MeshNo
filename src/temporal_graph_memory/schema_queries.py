@@ -6,7 +6,8 @@ MATCH (c:Claim)-[:ABOUT]->(e:Entity),
 WHERE e.entity_id = $entity_id
   AND p.name = $predicate
   AND c.scope = $scope
-  AND c.status = 'ACTIVE'
+  AND c.status IN ['ACTIVE', 'RETIRED']
+  AND coalesce(c.contested_only, false) = false
   AND c.retracted_at IS NULL
   AND c.valid_from <= $at
   AND (c.valid_to IS NULL OR c.valid_to > $at)
@@ -69,6 +70,7 @@ ORDER BY e.evidence_id, a.agent_id
 QUARANTINED_CLAIMS = """
 MATCH (c:Claim)
 WHERE c.status = 'QUARANTINED'
+  AND c.retracted_at IS NULL
 RETURN c.claim_id, c.entity_id, c.predicate, c.scope, c.value
 ORDER BY c.recorded_at, c.claim_id
 """
@@ -88,6 +90,10 @@ WHERE a.claim_id < b.claim_id
   AND a.scope = b.scope
   AND a.status <> 'QUARANTINED'
   AND b.status <> 'QUARANTINED'
+  AND coalesce(a.contested_only, false) = false
+  AND coalesce(b.contested_only, false) = false
+  AND (a.valid_to IS NULL OR a.valid_from < a.valid_to)
+  AND (b.valid_to IS NULL OR b.valid_from < b.valid_to)
   AND a.retracted_at IS NULL
   AND b.retracted_at IS NULL
   AND a.valid_from < coalesce(b.valid_to, 253402300799999)

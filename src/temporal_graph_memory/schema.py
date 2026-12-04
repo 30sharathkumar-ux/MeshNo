@@ -8,7 +8,7 @@ from time import time_ns
 
 from temporal_graph_memory.graph_store import GraphStore
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,6 +29,7 @@ class ClaimRecord:
     evidence_ids: tuple[str, ...]
     agent_ids: tuple[str, ...]
     idempotency_key: str | None = None
+    contested_only: bool = False
 
 
 class SchemaInvariantError(ValueError):
@@ -86,9 +87,9 @@ def validate_slot_window(
     """
     if cardinality not in {"single", "multi"}:
         raise SchemaInvariantError("cardinality must be 'single' or 'multi'")
-    if cardinality == "multi" or candidate.status == "QUARANTINED":
+    if cardinality == "multi" or candidate.status == "QUARANTINED" or candidate.contested_only:
         return
-    if candidate.retracted_at is not None:
+    if candidate.retracted_at is not None or candidate.valid_from == candidate.valid_to:
         return
 
     for current in existing:
@@ -98,6 +99,8 @@ def validate_slot_window(
             and candidate.scope == current.scope
         )
         if not same_slot or current.status == "QUARANTINED" or current.retracted_at is not None:
+            continue
+        if current.contested_only or current.valid_from == current.valid_to:
             continue
         starts_before_current_ends = (
             current.valid_to is None or candidate.valid_from < current.valid_to
@@ -177,10 +180,17 @@ def _apply_initial_schema(store: GraphStore) -> None:
     )
 
 
+def _apply_write_schema(store: GraphStore) -> None:
+    store.ensure_range_index("Ruling", ("slot_id",))
+    for key in ("turn_key", "request_key"):
+        store.ensure_range_index("Ruling", (key,))
+        store.ensure_constraint("UNIQUE", "Ruling", (key,))
+
+
 def apply_migrations(store: GraphStore) -> int:
     """Apply all known migrations once and return the latest schema version."""
     applied = 0
-    for version, migration in ((SCHEMA_VERSION, _apply_initial_schema),):
+    for version, migration in ((1, _apply_initial_schema), (2, _apply_write_schema)):
         found = store.run(
             "MATCH (v:SchemaVersion {version: $version}) RETURN v.version",
             {"version": version},

@@ -59,6 +59,14 @@ versioned policy, time-window edits, optional judge, and ruling persistence.
 Run `python -m pytest tests/test_decision_engine.py -q` with FalkorDB running
 to check the policy table and graph round trips for all six actions.
 
+## Transactional writes
+
+After connecting a graph store and applying migrations, use `ClaimWriter` for
+ingestion, conflict resolution, and undo. The [write path guide](docs/write-path.md)
+covers the Python interface, revision checks, retries, and reversal behavior.
+Run `python -m pytest tests/test_writes.py -q` with FalkorDB running to exercise
+the write service against an isolated graph.
+
 Configuration is read from environment variables: `APP_ENV`, `LOG_LEVEL`,
 `FALKORDB_HOST`, `FALKORDB_PORT`, and `FALKORDB_GRAPH`. Defaults are suitable
 for local development. Do not put credentials or production secrets in this

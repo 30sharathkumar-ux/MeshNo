@@ -28,6 +28,12 @@ Claim statuses are `ACTIVE`, `RETIRED`, `QUARANTINED`, `NEEDS_RECOMPUTE`,
 `UNCERTAIN`, and `STALE`. Only approved/non-retracted claims occupy a
 single-valued slot; quarantine is excluded from slot-overlap checks.
 
+Migration 2 adds an index on `Ruling.slot_id` and unique constraints on
+`Ruling.turn_key` and `Ruling.request_key`. Transactional rulings retain their
+result and before-images. A retained contested alternative carries
+`Claim.contested_only = true` and shares a `KEEP_BOTH` edge with the incumbent.
+See the [write path guide](write-path.md) for revision guards and undo.
+
 ## Relationships
 
 | Type | Direction | Properties | Meaning |
@@ -98,7 +104,8 @@ canonical JSON string for the slot.
    MATCH (c:Claim)-[:ABOUT]->(e:Entity),
          (c)-[:USES_PREDICATE]->(p:Predicate)
    WHERE e.entity_id = $entity_id AND p.name = $predicate
-     AND c.scope = $scope AND c.status = 'ACTIVE'
+     AND c.scope = $scope AND c.status IN ['ACTIVE', 'RETIRED']
+     AND coalesce(c.contested_only, false) = false
      AND c.retracted_at IS NULL AND c.valid_from <= $at
      AND (c.valid_to IS NULL OR c.valid_to > $at)
    RETURN c.claim_id, c.value, c.value_type, c.valid_from, c.valid_to
@@ -167,7 +174,7 @@ canonical JSON string for the slot.
 
    ```cypher
    MATCH (c:Claim)
-   WHERE c.status = 'QUARANTINED'
+   WHERE c.status = 'QUARANTINED' AND c.retracted_at IS NULL
    RETURN c.claim_id, c.entity_id, c.predicate, c.scope, c.value
    ORDER BY c.recorded_at, c.claim_id
    ```
@@ -188,6 +195,9 @@ canonical JSON string for the slot.
           (a)-[:ABOUT]->(e:Entity), (b)-[:ABOUT]->(e)
     WHERE a.claim_id < b.claim_id AND a.scope = b.scope
       AND a.status <> 'QUARANTINED' AND b.status <> 'QUARANTINED'
+      AND coalesce(a.contested_only, false) = false AND coalesce(b.contested_only, false) = false
+      AND (a.valid_to IS NULL OR a.valid_from < a.valid_to)
+      AND (b.valid_to IS NULL OR b.valid_from < b.valid_to)
       AND a.retracted_at IS NULL AND b.retracted_at IS NULL
       AND a.valid_from < coalesce(b.valid_to, 253402300799999)
       AND b.valid_from < coalesce(a.valid_to, 253402300799999)
