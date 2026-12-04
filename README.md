@@ -61,6 +61,9 @@ to check the policy table and graph round trips for all six actions.
 
 ## Transactional writes
 
+See the [trust and quarantine guide](docs/trust.md) for identity configuration,
+operator review, and the model-facing memory renderer.
+
 The [dependency guide](docs/dependencies.md) covers declaring support, cascade
 reports, policy thresholds, and restoring a dependent claim to active status.
 

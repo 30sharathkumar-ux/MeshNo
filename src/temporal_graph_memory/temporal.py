@@ -7,6 +7,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import Any
 
+from temporal_graph_memory.admission import model_text, needs_review, slot_text
 from temporal_graph_memory.graph_store import GraphStore
 from temporal_graph_memory.slots import SlotKey, canonical_text
 from temporal_graph_memory.values import value_text
@@ -39,6 +40,26 @@ class ClaimRevision:
     retracted_at: int | None
     contested_only: bool
     complete: bool
+    needs_review: bool = False
+    quarantine_actor: str | None = None
+    quarantine_reason: str | None = None
+    quarantine_at: int | None = None
+
+    def for_model(self) -> dict[str, object]:
+        return {
+            "claim_id": model_text(self.claim_id),
+            "entity": model_text(self.slot.entity),
+            "attribute": model_text(self.slot.attribute),
+            "scope": [(model_text(k), model_text(v)) for k, v in self.slot.scope],
+            "value": model_text(self.value),
+            "status": model_text(self.status),
+            "contested_only": self.contested_only,
+            "known_from": self.known_from,
+            "known_to": self.known_to,
+            "needs_review": self.needs_review,
+            "valid_from": self.valid_from,
+            "valid_to": self.valid_to,
+        }
 
     def covers(self, instant: int) -> bool:
         return self.valid_from <= instant and (self.valid_to is None or instant < self.valid_to)
@@ -81,6 +102,14 @@ class TemporalReader:
 
     def history(self, slot: SlotKey) -> tuple[ClaimRevision, ...]:
         return self._read(slot.entity, slot)
+
+    def model_context(self, slot: SlotKey, valid_T: int, known_T: int | None = None) -> str:
+        claims = (
+            self.value_valid_at(slot, valid_T)
+            if known_T is None
+            else self.value_known_at(slot, valid_T, known_T)
+        )
+        return json.dumps({"untrusted_memory": [r.for_model() for r in claims]}, ensure_ascii=True)
 
     def timeline(self, entity: str) -> tuple[ClaimRevision, ...]:
         return self._read(canonical_text(entity), None)
@@ -171,6 +200,10 @@ def _reconstruct(events: list[tuple[object, ...]]) -> list[ClaimRevision]:
             state.get("retracted_at"),
             bool(state.get("contested_only")),
             not unknown_fields,
+            bool(state.get("needs_review")) or needs_review(state["value"], *slot_text(slot)),
+            state.get("quarantine_actor"),
+            state.get("quarantine_reason"),
+            state.get("quarantine_at"),
         )
 
     for (

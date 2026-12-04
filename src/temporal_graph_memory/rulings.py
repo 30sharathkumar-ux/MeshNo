@@ -9,6 +9,7 @@ from typing import Literal, Protocol
 
 from pydantic import ConfigDict, Field, ValidationError
 
+from temporal_graph_memory.admission import model_text, slot_text
 from temporal_graph_memory.decision_engine import (
     Assertion,
     Decision,
@@ -70,8 +71,15 @@ def build_ruling(
     decision = decide(relation, trust, policy)
     advice = None
     if policy.judge_enabled and judge is not None and decision.action == "ASK":
+        # Never send unrestricted memory prose to the optional external judge.
+        safe = all(
+            model_text(text) == text
+            for c in (relation.incoming, *relation.targets)
+            for text in (c.claim_id, c.value, *slot_text(c.slot))
+        )
         try:
-            advice = JudgeAdvice.model_validate_json(judge.review(relation))
+            if safe:
+                advice = JudgeAdvice.model_validate_json(judge.review(relation))
         except (ValidationError, OSError):
             advice = JudgeAdvice(
                 suggested_relation="undetermined",

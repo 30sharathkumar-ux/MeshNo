@@ -9,7 +9,7 @@ from time import time_ns
 from temporal_graph_memory.graph_store import GraphStore
 from temporal_graph_memory.values import encode_legacy_value, is_value_type
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,6 +218,33 @@ def _migrate_value_encoding(store: GraphStore) -> None:
     store.ensure_constraint("MANDATORY", "Claim", ("value_encoding",))
 
 
+def _backfill_trust(store: GraphStore) -> None:
+    from temporal_graph_memory.admission import TrustSettings
+
+    config = TrustSettings.load()
+    store.run(
+        """
+        MATCH (a:Agent) WHERE a.trust_tier IS NULL
+        SET a.trust_tier=coalesce([b IN $agents WHERE b.id=a.agent_id | b.tier][0],$fallback)
+        """,
+        {
+            "agents": [{"id": k, "tier": v} for k, v in config.agents.items()],
+            "fallback": config.default,
+        },
+    )
+    store.run(
+        """
+        MATCH (e:Evidence) WHERE e.trust_tier IS NULL
+        SET e.trust_tier=coalesce([b IN $sources WHERE b.id=e.source_kind+':'+e.source_id
+                                  | b.tier][0],$fallback)
+        """,
+        {
+            "sources": [{"id": k, "tier": v} for k, v in config.sources.items()],
+            "fallback": config.default,
+        },
+    )
+
+
 def apply_migrations(store: GraphStore) -> int:
     """Apply all known migrations once and return the latest schema version."""
     applied = 0
@@ -225,6 +252,7 @@ def apply_migrations(store: GraphStore) -> int:
         (1, _apply_initial_schema),
         (2, _apply_write_schema),
         (3, _migrate_value_encoding),
+        (4, _backfill_trust),
     ):
         found = store.run(
             "MATCH (v:SchemaVersion {version: $version}) RETURN v.version",

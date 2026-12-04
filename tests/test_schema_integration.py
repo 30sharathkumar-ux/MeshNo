@@ -207,7 +207,7 @@ def test_value_encoding_migration_converts_existing_claims() -> None:
         apply_migrations(store)
         store.run(
             "MATCH (v:SchemaVersion {version: $version}) DELETE v",
-            {"version": SCHEMA_VERSION},
+            {"version": 3},
         )
         store.run("UNWIND $claims AS fields CREATE (c:Claim) SET c = fields", {"claims": legacy})
 

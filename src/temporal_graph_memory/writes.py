@@ -14,6 +14,7 @@ from pydantic import Field, ValidationError, field_validator
 from redis.exceptions import ResponseError
 
 from temporal_graph_memory import write_queries as queries
+from temporal_graph_memory.admission import TrustSettings, graph_score, needs_review, slot_text
 from temporal_graph_memory.cascade import CascadeReport, plan_cascade
 from temporal_graph_memory.decision_engine import Assertion, Policy, Record, Score, Tier, Trust
 from temporal_graph_memory.graph_store import GraphStore
@@ -156,6 +157,8 @@ class ClaimWriter:
         clock: Callable[[], int] = lambda: time_ns() // 1_000_000,
         attempts: int = 4,
         judge: RelationJudge | None = None,
+        trust_settings: TrustSettings | None = None,
+        actor: str = "local-operator",
     ) -> None:
         if attempts < 1:
             raise ValueError("attempts must be positive")
@@ -165,6 +168,10 @@ class ClaimWriter:
         self.clock = clock
         self.attempts = attempts
         self.judge = judge
+        self.trust_settings = trust_settings or TrustSettings.load()
+        if not actor.strip():
+            raise InvalidWrite("An audit actor is required")
+        self.actor = actor
 
     def _head(self, slot_id: str) -> tuple[int, str, int, int]:
         rows = self.store.run(queries.HEAD, {"slot_id": slot_id}).rows
@@ -244,6 +251,7 @@ class ClaimWriter:
         result = result.model_copy(update={"updated": tuple(p["id"] for p in mutation.patches)})
         turn = f"{slot_id}/{result.revision}"
         fields = {
+            "actor": self.actor,
             **metadata,
             "ruling_id": result.ruling_id,
             "slot_id": slot_id,
@@ -425,7 +433,23 @@ class ClaimWriter:
         return CascadeReport.model_validate_json(record["cascade_report"])
 
     def quarantine_claim(self, claim_id: str, reason: str) -> WriteResult:
+        return self.quarantine(claim_id, reason)
+
+    def quarantine(self, claim_id: str, reason: str) -> WriteResult:
         return self._change_health(claim_id, reason, "QUARANTINED", False)
+
+    def release(self, claim_id: str, reason: str = "Released after review") -> WriteResult:
+        return self._change_health(claim_id, reason, "RELEASE", False)
+
+    def quarantine_list(self) -> list[Properties]:
+        rows = self.store.run(
+            """
+            MATCH (c:Claim {status:'QUARANTINED'}) WHERE c.retracted_at IS NULL
+            RETURN properties(c) ORDER BY c.recorded_at,c.claim_id
+        """,
+            {},
+        ).rows
+        return [row[0] for row in rows if isinstance(row[0], dict)]
 
     def clear_dependency_status(
         self, claim_id: str, reason: str, *, recomputed: bool = False
@@ -449,8 +473,9 @@ class ClaimWriter:
         )
         head = self._head(_slot_id(slot))
         now = max(head[2], self.clock())
-        claim = self._claims(slot).get(claim_id)
-        if not claim or claim["status"] in {"RETIRED", "QUARANTINED"}:
+        claims = self._claims(slot)
+        claim = claims.get(claim_id)
+        if not claim or (status != "RELEASE" and claim["status"] == "QUARANTINED"):
             raise ReviewUnavailable("Claim is already retired, quarantined or retracted")
         if status == "ACTIVE":
             if claim["status"] not in {"STALE", "UNCERTAIN", "NEEDS_RECOMPUTE"}:
@@ -469,11 +494,61 @@ class ClaimWriter:
             ):
                 raise ReviewUnavailable("Recomputation or valid alternative support is required")
         plan = Mutation()
-        plan.change(claim, status=status)
+        if status == "RELEASE":
+            if claim["status"] != "QUARANTINED":
+                raise ReviewUnavailable("Only quarantined claims can be released")
+            if self.store.run(
+                "MATCH (:Claim {claim_id:$id})-[e:CONFLICTS_WITH]->() "
+                "WHERE e.status IN ['OPEN','KEEP_OLD'] RETURN e.status LIMIT 1",
+                {"id": claim_id},
+            ).rows:
+                raise ReviewUnavailable("Use conflict review to resolve this challenger")
+            end = claim.get("valid_to")
+            if definition.cardinality == "single" and not claim.get("contested_only"):
+                for other in claims.values():
+                    if (
+                        other["status"] == "QUARANTINED"
+                        or other.get("contested_only")
+                        or other.get("valid_to") == other["valid_from"]
+                    ):
+                        continue
+                    start = other["valid_from"]
+                    if start <= claim["valid_from"] and (
+                        other.get("valid_to") is None or claim["valid_from"] < other["valid_to"]
+                    ):
+                        raise ReviewUnavailable(
+                            "An accepted value occupies the original effective date"
+                        )
+                    if start > claim["valid_from"] and (end is None or start < end):
+                        end = start
+            plan.change(
+                claim,
+                status=claim.get("prior_status") or "ACTIVE",
+                valid_to=end,
+                prior_status=None,
+                quarantine_actor=None,
+                quarantine_reason=None,
+                quarantine_at=None,
+            )
+        elif status == "QUARANTINED":
+            plan.change(
+                claim,
+                status=status,
+                prior_status=claim["status"],
+                quarantine_reason=reason,
+                quarantine_actor=self.actor,
+                quarantine_at=now,
+            )
+        else:
+            plan.change(claim, status=status)
         identifier = uuid4().hex
         result = WriteResult(
             ruling_id=identifier,
-            action="QUARANTINE" if status == "QUARANTINED" else "CLEAR_DEPENDENCY",
+            action={
+                "QUARANTINED": "QUARANTINE",
+                "RELEASE": "RELEASE",
+                "ACTIVE": "CLEAR_DEPENDENCY",
+            }[status],
             revision=head[0] + 1,
             claim_id=claim_id,
             created=(),
@@ -487,7 +562,10 @@ class ClaimWriter:
             head=head,
             mutation=plan,
             result=result,
-            metadata={"inputs_hash": _digest([claim_id, status, reason, recomputed, head])},
+            metadata={
+                "actor": self.actor,
+                "inputs_hash": _digest([claim_id, status, reason, recomputed, head, self.actor]),
+            },
             request="status/" + identifier,
             fingerprint=identifier,
             now=now,
@@ -523,6 +601,20 @@ class ClaimWriter:
             c for c in rows.values() if c["status"] != "QUARANTINED" and not c.get("contested_only")
         ]
         correction = None
+        agent_tier, evidence_tier, rank, cap = self.trust_settings.assess(
+            req.agent_id, req.source_kind, req.source_id
+        )
+        if "trust_tier" in req.model_fields_set:
+            rank = min(rank, req.trust_tier)
+        cap = min(cap, req.trust_cap)
+        review = needs_review(
+            req.value,
+            *slot_text(slot),
+            req.source_id,
+            req.agent_id,
+            req.content_ref or "",
+            req.idempotency_key,
+        )
         start, end = req.effective_from, req.valid_to
         if req.corrects_claim_id is not None:
             correction = rows.get(req.corrects_claim_id)
@@ -536,8 +628,8 @@ class ClaimWriter:
             ):
                 raise InvalidWrite("A value correction inherits the target interval")
             if (
-                req.trust_tier < correction.get("trust_tier", 1)
-                or min(req.confidence, req.trust_cap) < self.policy.minimum_replacement_confidence
+                rank < correction.get("trust_tier", 1)
+                or min(req.confidence, cap) < self.policy.minimum_replacement_confidence
             ):
                 raise InvalidWrite("Insufficient trust or confidence to retract the target")
             start, end = correction["valid_from"], correction.get("valid_to")
@@ -571,9 +663,9 @@ class ClaimWriter:
                 candidates,
                 {definition.name: definition},
                 Trust(
-                    incoming_tier=req.trust_tier,
+                    incoming_tier=rank,
                     existing_tiers={c["claim_id"]: c.get("trust_tier", 1) for c in accepted},
-                    confidence_cap=req.trust_cap,
+                    confidence_cap=cap,
                 ),
                 self.policy,
                 judge=self.judge,
@@ -585,6 +677,8 @@ class ClaimWriter:
         plan.sources.append(
             {
                 "agent": req.agent_id,
+                "agent_tier": agent_tier,
+                "evidence_tier": evidence_tier,
                 "evidence": _digest([req.source_kind, req.source_id]),
                 "kind": req.source_kind,
                 "source": req.source_id,
@@ -605,15 +699,28 @@ class ClaimWriter:
                     "value": encoded_value,
                     "value_type": definition.value_type,
                     "value_encoding": "json-v1",
-                    "confidence": d.confidence,
-                    "trust_cap": req.trust_cap,
-                    "trust_tier": req.trust_tier,
+                    "confidence": graph_score(d.confidence),
+                    "trust_cap": graph_score(cap),
+                    "submitted_confidence": str(req.confidence),
+                    "trust_tier": rank,
+                    "agent_tier": agent_tier,
+                    "evidence_tier": evidence_tier,
+                    "needs_review": review,
+                    "quarantine_reason": " ".join(d.reasons)
+                    if d.action in {"ASK", "QUARANTINE"}
+                    else None,
+                    "quarantine_actor": "meshno-policy"
+                    if d.action in {"ASK", "QUARANTINE"}
+                    else None,
+                    "quarantine_at": now if d.action in {"ASK", "QUARANTINE"} else None,
                     "evidence_type": incoming.evidence_type,
                     "status": "QUARANTINED" if d.action in {"ASK", "QUARANTINE"} else "ACTIVE",
                     "idempotency_key": req.idempotency_key,
                 }
             )
         for target in d.target_ids:
+            if d.action == "NOOP" and review and not rows[target].get("needs_review"):
+                plan.change(rows[target], needs_review=True)
             if d.close_at is not None:
                 plan.retire(rows[target], d.close_at, d.resume_target_at)
             if d.action in {"REPLACE", "MODIFY", "ASK"}:
@@ -657,6 +764,10 @@ class ClaimWriter:
                 "correction_target": req.corrects_claim_id,
                 "detail": ruling.model_dump_json(),
                 "relation": ruling.relation,
+                "actor": "meshno-policy",
+                "needs_review": review,
+                "agent_tier": agent_tier,
+                "evidence_tier": evidence_tier,
             },
             request=key,
             fingerprint=fingerprint,

@@ -11,6 +11,7 @@ from hypothesis import strategies as st
 from redis.exceptions import ResponseError
 
 from temporal_graph_memory import write_queries as queries
+from temporal_graph_memory.admission import TrustSettings, TrustTier
 from temporal_graph_memory.decision_engine import Policy
 from temporal_graph_memory.schema_queries import CLAIMS_FIRST_RECORDED_BY
 from temporal_graph_memory.slots import SlotKey
@@ -389,8 +390,19 @@ def test_temporal_sequences_against_discrete_calendar(store, sequence):
     entity = uuid4().hex
     slot = SlotKey.from_parts(entity, "python_version")
     clock = iter(range(100, 120))
+    # Both sides of each generated assertion have an operator-configured tier.
+    tiers = {str(i): TrustTier(rank=i, cap=1.0) for i in range(1, 8)}
+    trust = TrustSettings(
+        default="1",
+        tiers=tiers,
+        agents={k: k for k in tiers},
+        sources={f"document:{k}": k for k in tiers},
+    )
     writer = ClaimWriter(
-        store, Policy.load(ROOT / "settings/rulings.yaml"), clock=lambda: next(clock)
+        store,
+        Policy.load(ROOT / "settings/rulings.yaml"),
+        clock=lambda: next(clock),
+        trust_settings=trust,
     )
     reader = TemporalReader(store)
     calendar = [None] * 14
@@ -400,7 +412,10 @@ def test_temporal_sequences_against_discrete_calendar(store, sequence):
         end = start + duration if duration else None
         # A generated start can coincide with a resumed interval. Give that
         # equal-date conflict an explicit winner so the oracle tests interval algebra.
-        writer.ingest_claim(request(entity, value, start, valid_to=end, trust_tier=step + 1))
+        req = request(entity, value, start, valid_to=end)
+        writer.ingest_claim(
+            req.model_copy(update={"agent_id": str(step + 1), "source_id": str(step + 1)})
+        )
         incumbent = calendar[start]
         for t in range(start, min(end or len(calendar), len(calendar))):
             if calendar[t] != incumbent:

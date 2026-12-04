@@ -40,8 +40,10 @@ CALL {
     WITH r
     UNWIND $sources AS s
     MERGE (a:Agent {agent_id:s.agent})
+    SET a.trust_tier=s.agent_tier
     MERGE (e:Evidence {evidence_id:s.evidence})
     ON CREATE SET e.source_kind=s.kind, e.source_id=s.source, e.content_ref=s.ref
+    SET e.trust_tier=s.evidence_tier
     CREATE (r)-[:ASSERTED_BY]->(a), (r)-[:DERIVED_FROM]->(e)
     RETURN count(*) AS sources_written
 }
