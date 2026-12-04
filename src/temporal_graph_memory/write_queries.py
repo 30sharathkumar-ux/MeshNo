@@ -2,7 +2,7 @@
 
 HEAD = """
 MATCH (r:Ruling {slot_id:$slot_id})
-RETURN r.revision, r.logical_head ORDER BY r.revision DESC LIMIT 1
+RETURN r.revision, r.logical_head, r.created_at ORDER BY r.revision DESC LIMIT 1
 """
 
 CLAIMS = """
@@ -80,6 +80,8 @@ CALL {
         CREATE (a)-[:RETIRES {effective_at:a.valid_from, ruling_id:r.ruling_id}]->(b))
     FOREACH (i IN CASE WHEN link.kind='MODIFY' THEN [1] ELSE [] END |
         CREATE (a)-[:REFINES {ruling_id:r.ruling_id}]->(b))
+    FOREACH (i IN CASE WHEN link.kind='CORRECT' THEN [1] ELSE [] END |
+        CREATE (a)-[:CORRECTS {ruling_id:r.ruling_id}]->(b))
     FOREACH (i IN CASE WHEN link.kind='ASK' THEN [1] ELSE [] END |
         CREATE (a)-[:CONFLICTS_WITH {
             conflict_id:r.ruling_id, status:'OPEN', reason:r.reasons[0]}]->(b))
@@ -108,7 +110,7 @@ CALL {
 }
 CALL {
     WITH r
-    MATCH ()-[lineage:RETIRES|REFINES]->() WHERE lineage.ruling_id IN $reversals
+    MATCH ()-[lineage:RETIRES|REFINES|CORRECTS]->() WHERE lineage.ruling_id IN $reversals
     SET lineage.reversed_by=r.ruling_id
     RETURN count(lineage) AS lineage_reversed
 }

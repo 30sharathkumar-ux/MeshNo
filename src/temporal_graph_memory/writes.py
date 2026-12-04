@@ -19,6 +19,7 @@ from temporal_graph_memory.graph_store import GraphStore
 from temporal_graph_memory.predicate_registry import PredicateDefinition, PredicateRegistry
 from temporal_graph_memory.rulings import RelationJudge, build_ruling
 from temporal_graph_memory.slots import SlotKey
+from temporal_graph_memory.values import encode_value, value_text
 
 Properties = dict[str, Any]
 Choice = Literal["keep_new", "keep_old", "keep_both"]
@@ -53,6 +54,7 @@ class ReviewUnavailable(WriteError):
 
 
 class IngestRequest(Record):
+    corrects_claim_id: str | None = Field(default=None, min_length=1)
     idempotency_key: str
     entity: str
     attribute: str
@@ -133,7 +135,7 @@ def _assertion(row: Properties, slot: SlotKey) -> Assertion:
     return Assertion(
         claim_id=row["claim_id"],
         slot=slot,
-        value=row["value"],
+        value=value_text(row["value"], row["value_type"]),
         effective_from=None if row.get("date_inferred") else row["valid_from"],
         valid_to=row.get("valid_to"),
         recorded_at=row["recorded_at"],
@@ -162,9 +164,13 @@ class ClaimWriter:
         self.attempts = attempts
         self.judge = judge
 
-    def _head(self, slot_id: str) -> tuple[int, str]:
+    def _head(self, slot_id: str) -> tuple[int, str, int]:
         rows = self.store.run(queries.HEAD, {"slot_id": slot_id}).rows
-        return (int(str(rows[0][0])), str(rows[0][1])) if rows else (0, "")
+        return (
+            (int(str(rows[0][0])), str(rows[0][1]), int(str(rows[0][2])))
+            if rows
+            else (0, "", -(2**63))
+        )
 
     def _claims(self, slot: SlotKey) -> dict[str, Properties]:
         rows = self.store.run(
@@ -189,7 +195,7 @@ class ClaimWriter:
         slot: SlotKey,
         definition: PredicateDefinition,
         snapshot: Properties | None,
-        head: tuple[int, str],
+        head: tuple[int, str, int],
         mutation: Mutation,
         result: WriteResult,
         metadata: Properties,
@@ -258,7 +264,10 @@ class ClaimWriter:
         return result
 
     def ingest_claim(self, request: IngestRequest) -> WriteResult:
-        fingerprint = _digest(request.model_dump(mode="json"))
+        payload = request.model_dump(mode="json")
+        if request.corrects_claim_id is None:
+            del payload["corrects_claim_id"]
+        fingerprint = _digest(payload)
         key = "ingest/" + request.idempotency_key
         replay = self._receipt(key, fingerprint)
         if replay:
@@ -278,25 +287,41 @@ class ClaimWriter:
             req.entity, req.attribute, req.scope
         )
         head = self._head(_slot_id(slot))
+        now = max(now, head[2])
         rows = self._claims(slot)
         accepted = [
             c for c in rows.values() if c["status"] != "QUARANTINED" and not c.get("contested_only")
         ]
+        correction = None
+        start, end = req.effective_from, req.valid_to
+        if req.corrects_claim_id is not None:
+            correction = rows.get(req.corrects_claim_id)
+            if correction is None or correction not in accepted:
+                replay = self._receipt(key, fingerprint)
+                if replay:
+                    return replay
+                raise InvalidWrite("Correction requires an accepted target in this slot")
+            if (start is not None and start != correction["valid_from"]) or (
+                end is not None and end != correction.get("valid_to")
+            ):
+                raise InvalidWrite("A value correction inherits the target interval")
+            if (
+                req.trust_tier < correction.get("trust_tier", 1)
+                or min(req.confidence, req.trust_cap) < self.policy.minimum_replacement_confidence
+            ):
+                raise InvalidWrite("Insufficient trust or confidence to retract the target")
+            start, end = correction["valid_from"], correction.get("valid_to")
+            accepted.remove(correction)
         try:
             value = definition.normalize_value(req.value)
-            if definition.value_type in {"boolean", "integer", "number"}:
-                scalar = json.loads(value)
-                types = {"boolean": (bool,), "integer": (int,), "number": (float, int)}
-                if type(scalar) not in types[definition.value_type]:
-                    raise ValueError(f"Expected {definition.value_type}")
-                value = json.dumps(scalar, allow_nan=False)
+            encoded_value = encode_value(value, definition.value_type)
             incoming = Assertion(
                 claim_id=identifier,
                 slot=slot,
                 value=value,
                 recorded_at=now,
-                effective_from=req.effective_from,
-                valid_to=req.valid_to,
+                effective_from=start,
+                valid_to=end,
                 confidence=req.confidence,
                 evidence_type=req.evidence_type or req.source_kind,
             )
@@ -347,8 +372,9 @@ class ClaimWriter:
                     "valid_to": d.incoming_valid_to,
                     "recorded_at": now,
                     "date_inferred": d.date_inferred,
-                    "value": value,
+                    "value": encoded_value,
                     "value_type": definition.value_type,
+                    "value_encoding": "json-v1",
                     "confidence": d.confidence,
                     "trust_cap": req.trust_cap,
                     "trust_tier": req.trust_tier,
@@ -363,16 +389,26 @@ class ClaimWriter:
             if d.action in {"REPLACE", "MODIFY", "ASK"}:
                 plan.links.append({"source": identifier, "target": target, "kind": d.action})
         conflict = ruling.ruling_id if d.action == "ASK" else None
+        corrected = correction is not None and d.action in {"COEXIST", "NOOP", "MODIFY", "REPLACE"}
+        if correction is not None and corrected:
+            plan.change(correction, retracted_at=now)
+            replacement_id = identifier if plan.claims else next(iter(d.target_ids), None)
+            if replacement_id:
+                plan.links.append(
+                    {"source": replacement_id, "target": correction["claim_id"], "kind": "CORRECT"}
+                )
         if conflict:
             plan.prior_disputes.append({"id": conflict, "status": "UNDONE"})
         result = WriteResult(
             ruling_id=ruling.ruling_id,
-            action=d.action,
+            action="CORRECT" if corrected else d.action,
             revision=head[0] + 1,
             claim_id=identifier if plan.claims else next(iter(d.target_ids), None),
             created=plan.created,
             updated=tuple(p["id"] for p in plan.patches),
-            reasons=d.reasons,
+            reasons=(*d.reasons, "Retracted the identified assertion as erroneous.")
+            if corrected
+            else d.reasons,
             conflict_id=conflict,
             question=d.question,
             options=d.options,
@@ -385,7 +421,10 @@ class ClaimWriter:
             mutation=plan,
             result=result,
             metadata={
-                "inputs_hash": ruling.inputs_hash,
+                "inputs_hash": _digest([ruling.inputs_hash, req.corrects_claim_id])
+                if corrected
+                else ruling.inputs_hash,
+                "correction_target": req.corrects_claim_id,
                 "detail": ruling.model_dump_json(),
                 "relation": ruling.relation,
             },
@@ -485,7 +524,7 @@ class ClaimWriter:
             },
             request="review/" + result.ruling_id,
             fingerprint=_digest(note),
-            now=self.clock(),
+            now=max(self.clock(), head[2]),
         )
 
     def undo_ruling(self, ruling_id: str) -> WriteResult:
@@ -500,11 +539,20 @@ class ClaimWriter:
             original["entity"], original["attribute"], json.loads(original["scope"])
         )
         previous = WriteResult.model_validate_json(original["result"])
-        now = self.clock()
+        now = max(self.clock(), head[2])
         plan = Mutation(
             patches=json.loads(original["before"]), disputes=json.loads(original["prior_disputes"])
         )
         plan.patches.extend({"id": c, "fields": {"retracted_at": now}} for c in previous.created)
+        affected = self.store.run(
+            "MATCH (c:Claim) WHERE c.claim_id IN $ids RETURN properties(c)",
+            {"ids": [p["id"] for p in plan.patches]},
+        ).rows
+        state = {row[0]["claim_id"]: row[0] for row in affected if isinstance(row[0], dict)}
+        plan.before = [
+            {"id": p["id"], "fields": {k: state[p["id"]].get(k) for k in p["fields"]}}
+            for p in plan.patches
+        ]
         result = WriteResult(
             ruling_id=uuid4().hex,
             action="UNDO",

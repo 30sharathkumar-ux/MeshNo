@@ -5,7 +5,9 @@ values (`valid_from`, `valid_to`, `recorded_at`, `retracted_at`) are UTC epoch
 milliseconds. A missing `valid_to` means the claim has no known end. Validity
 intervals are half-open: `[valid_from, valid_to)`. `scope` is a canonical JSON
 string (including `"{}"` for an unscoped claim), and `value` is a canonical
-JSON-encoded scalar with its `value_type`.
+JSON-encoded scalar with its `value_type`. In particular, string and
+numeric-range values are stored with JSON quotes; use the application value
+decoder rather than treating the database property as display text.
 
 ## Nodes
 
@@ -29,10 +31,13 @@ Claim statuses are `ACTIVE`, `RETIRED`, `QUARANTINED`, `NEEDS_RECOMPUTE`,
 single-valued slot; quarantine is excluded from slot-overlap checks.
 
 Migration 2 adds an index on `Ruling.slot_id` and unique constraints on
-`Ruling.turn_key` and `Ruling.request_key`. Transactional rulings retain their
-result and before-images. A retained contested alternative carries
-`Claim.contested_only = true` and shares a `KEEP_BOTH` edge with the incumbent.
-See the [write path guide](write-path.md) for revision guards and undo.
+`Ruling.turn_key` and `Ruling.request_key`. Migration 3 converts legacy Claim
+values to canonical JSON and sets `Claim.value_encoding = 'json-v1'`.
+The migration also requires this marker on all Claim nodes.
+Transactional rulings retain their result and before-images. A retained
+contested alternative carries `Claim.contested_only = true` and shares a
+`KEEP_BOTH` edge with the incumbent. See the [write path guide](write-path.md)
+for revision guards and undo.
 
 ## Relationships
 
@@ -78,12 +83,11 @@ relationships, and Predicate cardinality. The application must call
 the slot's existing claims before inserting a non-quarantined claim. Those
 checks enforce `valid_to >= valid_from`, at least one linked Evidence and
 Agent, valid status/confidence/trust ranges, and non-overlapping windows for
-single-valued slots. Slot writes must serialize or use optimistic concurrency
 single-valued slots. `validate_dependency_strength` enforces the inclusive
 `[0, 1]` range because FalkorDB has no numeric range constraint. Slot writes
 must serialize or use optimistic concurrency to prevent concurrent writers
-from both passing the overlap check. This
-phase's query batch interface is not an atomic transaction.
+from both passing the overlap check. Generic `GraphStore.batch` is not atomic;
+the phase-five writer instead submits its mutations in one graph query.
 
 ## Migrations
 
@@ -134,7 +138,8 @@ canonical JSON string for the slot.
    ORDER BY c.entity_id, c.predicate, c.scope
    ```
 
-4. **Claims known at time T** (`entity_id`, `at`):
+4. **Claims first recorded by time T** (`entity_id`, `at`; *not* an as-known
+   snapshot—the returned status and other properties are current):
 
    ```cypher
    MATCH (c:Claim)
@@ -142,6 +147,12 @@ canonical JSON string for the slot.
    RETURN c.claim_id, c.predicate, c.scope, c.value, c.status, c.recorded_at
    ORDER BY c.recorded_at, c.claim_id
    ```
+
+   To make the stored representation explicit: `c.value` is JSON text. For a
+   historical snapshot, use
+   `TemporalReader.value_known_at(slot, valid_T, known_T)`. It reconstructs
+   recorded-time revisions from ruling before-images; no raw Cypher query
+   returns historical Claim properties.
 
 5. **Open conflicts**:
 

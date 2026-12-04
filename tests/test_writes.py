@@ -1,3 +1,4 @@
+import json
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
@@ -6,6 +7,9 @@ from uuid import uuid4
 
 import pytest
 from falkordb import FalkorDB
+from hypothesis import given
+from hypothesis import settings as hypothesis_settings
+from hypothesis import strategies as st
 from redis.exceptions import ResponseError
 
 from temporal_graph_memory import write_queries as queries
@@ -14,6 +18,9 @@ from temporal_graph_memory.decision_engine import Policy
 from temporal_graph_memory.graph_store import FalkorDBGraphStore
 from temporal_graph_memory.predicate_registry import PredicateRegistry
 from temporal_graph_memory.schema import apply_migrations
+from temporal_graph_memory.schema_queries import CLAIMS_FIRST_RECORDED_BY
+from temporal_graph_memory.slots import SlotKey
+from temporal_graph_memory.temporal import TemporalReader
 from temporal_graph_memory.writes import (
     ClaimWriter,
     CommitRejected,
@@ -65,11 +72,84 @@ def request(entity, value="3.12", start=10, **kw):
 
 
 def claims(store, entity):
-    return store.run(
+    rows = store.run(
         "MATCH (c:Claim {entity_id:$entity}) WHERE c.retracted_at IS NULL "
         "RETURN c.value,c.valid_from,c.valid_to,c.status ORDER BY c.valid_from,c.value",
         {"entity": entity},
     ).rows
+    return tuple((json.loads(row[0]), *row[1:]) for row in rows)
+
+
+def test_recorded_time_snapshot_preserves_claim_state_before_later_retirement(store):
+    entity = f"known-at-{uuid4().hex}"
+    clock = iter((100, 200))
+    writer = ClaimWriter(
+        store, Policy.load(ROOT / "settings/rulings.yaml"), clock=lambda: next(clock)
+    )
+    original = writer.ingest_claim(request(entity, "3.10", 10))
+    writer.ingest_claim(request(entity, "3.12", 20))
+
+    reader = TemporalReader(store)
+    slot = SlotKey.from_parts(entity, "python_version")
+
+    snapshot = reader.value_known_at(slot, valid_T=25, known_T=150)
+    assert [(claim.claim_id, claim.value, claim.status, claim.valid_to) for claim in snapshot] == [
+        (original.claim_id, "3.10", "ACTIVE", None)
+    ]
+
+
+def test_first_recorded_by_query_is_not_a_historical_snapshot(store):
+    entity = f"first-recorded-{uuid4().hex}"
+    clock = iter((100, 200))
+    writer = ClaimWriter(
+        store, Policy.load(ROOT / "settings/rulings.yaml"), clock=lambda: next(clock)
+    )
+    original = writer.ingest_claim(request(entity, "3.10", 10))
+    writer.ingest_claim(request(entity, "3.12", 20))
+
+    rows = store.run(
+        CLAIMS_FIRST_RECORDED_BY,
+        {"entity_id": entity, "at": 150},
+    ).rows
+
+    assert rows == ((original.claim_id, "python_version", "{}", '"3.10"', "RETIRED", 100),)
+
+
+def test_recorded_time_snapshot_tracks_retirement_and_undo(store):
+    entity = f"retirement-undo-{uuid4().hex}"
+    clock = iter((100, 200, 300))
+    writer = ClaimWriter(
+        store, Policy.load(ROOT / "settings/rulings.yaml"), clock=lambda: next(clock)
+    )
+    original = writer.ingest_claim(request(entity, "3.10", 10))
+    replacement = writer.ingest_claim(request(entity, "3.12", 20))
+    reader = TemporalReader(store)
+    slot = SlotKey.from_parts(entity, "python_version")
+
+    assert [claim.value for claim in reader.value_known_at(slot, 25, 150)] == ["3.10"]
+    assert [claim.value for claim in reader.value_known_at(slot, 25, 250)] == ["3.12"]
+    writer.undo_ruling(replacement.ruling_id)
+    restored = reader.value_known_at(slot, 25, 350)
+    assert [(claim.claim_id, claim.value) for claim in restored] == [(original.claim_id, "3.10")]
+
+
+def test_backdated_correction_changes_only_later_recorded_snapshots(store):
+    entity = f"correction-{uuid4().hex}"
+    clock = iter((100, 200, 300))
+    writer = ClaimWriter(
+        store, Policy.load(ROOT / "settings/rulings.yaml"), clock=lambda: next(clock)
+    )
+    original = writer.ingest_claim(request(entity, "3.12", 10))
+    correction = writer.ingest_claim(
+        request(entity, "3.11", None, corrects_claim_id=original.claim_id)
+    )
+    reader = TemporalReader(store)
+    slot = SlotKey.from_parts(entity, "python_version")
+
+    assert [claim.value for claim in reader.value_known_at(slot, 15, 150)] == ["3.12"]
+    assert [claim.value for claim in reader.value_known_at(slot, 15, 250)] == ["3.11"]
+    writer.undo_ruling(correction.ruling_id)
+    assert [claim.value for claim in reader.value_known_at(slot, 15, 350)] == ["3.12"]
 
 
 @pytest.mark.parametrize(
@@ -294,3 +374,131 @@ def test_predicate_reload_during_ingest_replans_before_commit(store, writer, mon
     assert result.action == "COEXIST"
     assert result.revision == 2
     assert all(row[3] == "ACTIVE" for row in claims(store, entity))
+
+
+def test_march_as_known_in_april_and_june(store):
+    from datetime import date
+
+    def day(text):
+        return (date.fromisoformat(text) - date(1970, 1, 1)).days * 86_400_000
+
+    clock = iter(map(day, ["2024-04-01", "2024-06-01", "2024-07-01"]))
+    writer = ClaimWriter(
+        store, Policy.load(ROOT / "settings/rulings.yaml"), clock=lambda: next(clock)
+    )
+    entity = uuid4().hex
+    slot = SlotKey.from_parts(entity, "python_version")
+    old = writer.ingest_claim(request(entity, "3.12", day("2024-03-01")))
+    correction = writer.ingest_claim(request(entity, "3.11", None, corrects_claim_id=old.claim_id))
+    reader = TemporalReader(store)
+    march = day("2024-03-15")
+    assert [r.value for r in reader.value_known_at(slot, march, day("2024-04-15"))] == ["3.12"]
+    assert [r.value for r in reader.value_known_at(slot, march, day("2024-06-01"))] == ["3.11"]
+    assert correction.action == "CORRECT"
+    assert any(
+        r.claim_id == old.claim_id and r.retracted_at == day("2024-06-01")
+        for r in reader.history(slot)
+    )
+    writer.undo_ruling(correction.ruling_id)
+    assert [r.value for r in reader.value_known_at(slot, march, day("2024-06-15"))] == ["3.11"]
+    assert [r.value for r in reader.value_valid_at(slot, march)] == ["3.12"]
+    assert reader.timeline(entity.upper()) == reader.history(slot)
+
+
+@hypothesis_settings(max_examples=18, deadline=None)
+@given(
+    st.lists(
+        st.tuples(st.integers(0, 9), st.one_of(st.none(), st.integers(1, 4))),
+        min_size=2,
+        max_size=7,
+        unique_by=lambda entry: entry[0],
+    )
+)
+def test_temporal_sequences_against_discrete_calendar(store, sequence):
+    entity = uuid4().hex
+    slot = SlotKey.from_parts(entity, "python_version")
+    clock = iter(range(100, 120))
+    writer = ClaimWriter(
+        store, Policy.load(ROOT / "settings/rulings.yaml"), clock=lambda: next(clock)
+    )
+    reader = TemporalReader(store)
+    calendar = [None] * 14
+    snapshots = [calendar.copy()]
+    for step, (start, duration) in enumerate(sequence):
+        value = f"build-{step}"
+        end = start + duration if duration else None
+        # A generated start can coincide with a resumed interval. Give that
+        # equal-date conflict an explicit winner so the oracle tests interval algebra.
+        writer.ingest_claim(request(entity, value, start, valid_to=end, trust_tier=step + 1))
+        incumbent = calendar[start]
+        for t in range(start, min(end or len(calendar), len(calendar))):
+            if calendar[t] != incumbent:
+                break
+            calendar[t] = value
+        snapshots.append(calendar.copy())
+    history = reader.history(slot)
+    for step, expected in enumerate(snapshots):
+        known = 99 + step
+        holes = reader.gaps(slot, 0, len(expected), known)
+        point = sequence[max(0, step - 1)][0]
+        assert [r.value for r in reader.value_known_at(slot, point, known)] == (
+            [] if expected[point] is None else [expected[point]]
+        )
+        for t, value in enumerate(expected):
+            observed = [
+                r
+                for r in history
+                if r.known_from <= known
+                and (r.known_to is None or known < r.known_to)
+                and r.covers(t)
+                and r.retracted_at is None
+                and r.status != "QUARANTINED"
+            ]
+            assert [r.value for r in observed] == ([] if value is None else [value])
+            assert any(a <= t < b for a, b in holes) == (value is None)
+
+
+def test_same_millisecond_and_backward_clock(store):
+    entity = uuid4().hex
+    clock = iter((100, 90, 110))
+    writer = ClaimWriter(
+        store, Policy.load(ROOT / "settings/rulings.yaml"), clock=lambda: next(clock)
+    )
+    reader = TemporalReader(store)
+    slot = SlotKey.from_parts(entity, "python_version")
+    writer.ingest_claim(request(entity, "3.9", 10))
+    replacement = writer.ingest_claim(request(entity, "3.12", 20))
+    assert reader.value_known_at(slot, 25, 99) == ()
+    assert [r.value for r in reader.value_known_at(slot, 25, 100)] == ["3.12"]
+    writer.undo_ruling(replacement.ruling_id)
+    assert [r.value for r in reader.value_known_at(slot, 25, 109)] == ["3.12"]
+    assert [r.value for r in reader.value_known_at(slot, 25, 110)] == ["3.9"]
+    assert all(r.known_to is None or r.known_to >= r.known_from for r in reader.history(slot))
+
+
+def test_late_history_and_explicit_gap(store, writer):
+    entity = uuid4().hex
+    reader = TemporalReader(store)
+    slot = SlotKey.from_parts(entity, "python_version")
+    writer.ingest_claim(request(entity, "3.12", 2024))
+    writer.ingest_claim(request(entity, "3.9", 2023))
+    writer.ingest_claim(request(entity, "3.8", 2020, valid_to=2022))
+    assert [(r.value, r.valid_from, r.valid_to) for r in reader.history(slot)] == [
+        ("3.8", 2020, 2022),
+        ("3.9", 2023, 2024),
+        ("3.12", 2024, None),
+    ]
+    assert reader.gaps(slot, 2020, 2025, 100) == ((2022, 2023),)
+    assert reader.value_valid_at(slot, 2022) == ()
+    assert [r.value for r in reader.value_valid_at(slot, 2024)] == ["3.12"]
+
+
+def test_timeline_across_scopes_and_multi_values(store, writer):
+    entity = uuid4().hex
+    writer.ingest_claim(request(entity, "alpha", attribute="owner", scope={"env": "prod"}))
+    writer.ingest_claim(request(entity, "beta", attribute="owner", scope={"env": "prod"}))
+    writer.ingest_claim(request(entity, "gamma", attribute="owner", scope={"env": "stage"}))
+    reader = TemporalReader(store)
+    prod = SlotKey.from_parts(entity, "owner", {"env": "prod"})
+    assert {r.value for r in reader.value_known_at(prod, 10, 100)} == {"alpha", "beta"}
+    assert {r.value for r in reader.timeline(entity)} == {"alpha", "beta", "gamma"}

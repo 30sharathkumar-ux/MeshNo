@@ -29,20 +29,21 @@ CREATE
     source_kind: 'message', source_id: 'message-dependent',
     content_ref: 'test://dependent', seed_token: $seed}),
   (old:Claim {claim_id: $old_id, entity_id: $entity_id,
-    predicate: 'software_version', scope: '{}', value: '3.11',
-    value_type: 'string', valid_from: 100, valid_to: 200, recorded_at: 110,
+    predicate: 'software_version', scope: '{}', value: '"3.11"',
+    value_type: 'string', value_encoding: 'json-v1', valid_from: 100,
+    valid_to: 200, recorded_at: 110,
     status: 'RETIRED', confidence: 0.8, trust_cap: 0.9, seed_token: $seed}),
   (current:Claim {claim_id: $current_id, entity_id: $entity_id,
-    predicate: 'software_version', scope: '{}', value: '3.12',
-    value_type: 'string', valid_from: 200, recorded_at: 210,
+    predicate: 'software_version', scope: '{}', value: '"3.12"',
+    value_type: 'string', value_encoding: 'json-v1', valid_from: 200, recorded_at: 210,
     status: 'ACTIVE', confidence: 0.9, trust_cap: 0.95, seed_token: $seed}),
   (quarantined:Claim {claim_id: $quarantine_id, entity_id: $entity_id,
-    predicate: 'software_version', scope: '{}', value: '3.13',
-    value_type: 'string', valid_from: 200, recorded_at: 220,
+    predicate: 'software_version', scope: '{}', value: '"3.13"',
+    value_type: 'string', value_encoding: 'json-v1', valid_from: 200, recorded_at: 220,
     status: 'QUARANTINED', confidence: 0.4, trust_cap: 0.5, seed_token: $seed}),
   (dependent:Claim {claim_id: $dependent_id, entity_id: $entity_id,
-    predicate: 'risk_note', scope: '{}', value: 'review dependency',
-    value_type: 'string', valid_from: 210, recorded_at: 215,
+    predicate: 'risk_note', scope: '{}', value: '"review dependency"',
+    value_type: 'string', value_encoding: 'json-v1', valid_from: 210, recorded_at: 215,
     status: 'ACTIVE', confidence: 0.7, trust_cap: 0.8, seed_token: $seed}),
   (ruling:Ruling {ruling_id: $ruling_id, action: 'REPLACE',
     reasons: ['later effective date'], policy_version: 'test-v1',
@@ -107,7 +108,7 @@ def test_migration_is_idempotent_and_example_queries_return_seeded_rows() -> Non
             "at": 250,
         }
         assert store.run(EXAMPLE_QUERIES["current_value"], slot).rows == (
-            (ids["current_id"], "3.12", "string", 200, None),
+            (ids["current_id"], '"3.12"', "string", 200, None),
         )
         history = store.run(EXAMPLE_QUERIES["slot_history"], slot).rows
         assert [row[0] for row in history] == [
@@ -121,7 +122,7 @@ def test_migration_is_idempotent_and_example_queries_return_seeded_rows() -> Non
         ).rows
         assert [row[0] for row in valid_at] == [ids["old_id"]]
         known_at = store.run(
-            EXAMPLE_QUERIES["claims_known_at"],
+            EXAMPLE_QUERIES["claims_first_recorded_by"],
             {"entity_id": ids["entity_id"], "at": 215},
         ).rows
         assert {row[0] for row in known_at} == {
@@ -163,4 +164,67 @@ def test_migration_is_idempotent_and_example_queries_return_seeded_rows() -> Non
         assert store.run(EXAMPLE_QUERIES["single_slot_overlaps"], {}).rows == ()
     finally:
         store.run(DELETE_SEED, {"seed": seed})
+        store.close()
+
+
+def test_value_encoding_migration_converts_existing_claims() -> None:
+    store = FalkorDBGraphStore(Settings.from_env())
+    store.connect()
+    token = uuid4().hex
+    claim_ids = [
+        f"legacy-{value_type}-{token}"
+        for value_type in (
+            "string",
+            "boolean",
+            "integer",
+            "number",
+            "numeric-range",
+        )
+    ]
+    legacy = [
+        {
+            "claim_id": claim_id,
+            "entity_id": f"legacy-entity-{token}",
+            "predicate": "legacy_value",
+            "scope": "{}",
+            "value": value,
+            "value_type": value_type,
+            "value_encoding": "legacy-v0",
+            "valid_from": 1,
+            "recorded_at": 1,
+            "status": "ACTIVE",
+            "confidence": 1.0,
+            "trust_cap": 1.0,
+        }
+        for claim_id, value_type, value in zip(
+            claim_ids,
+            ("string", "boolean", "integer", "number", "numeric-range"),
+            ("plain text", "true", "12", "1.25", "1..6"),
+            strict=True,
+        )
+    ]
+    try:
+        apply_migrations(store)
+        store.run(
+            "MATCH (v:SchemaVersion {version: $version}) DELETE v",
+            {"version": SCHEMA_VERSION},
+        )
+        store.run("UNWIND $claims AS fields CREATE (c:Claim) SET c = fields", {"claims": legacy})
+
+        assert apply_migrations(store) == SCHEMA_VERSION
+        migrated = store.run(
+            "MATCH (c:Claim) WHERE c.claim_id IN $ids "
+            "RETURN c.claim_id, c.value, c.value_encoding ORDER BY c.claim_id",
+            {"ids": claim_ids},
+        ).rows
+        assert {row[0]: (row[1], row[2]) for row in migrated} == {
+            claim_ids[0]: ('"plain text"', "json-v1"),
+            claim_ids[1]: ("true", "json-v1"),
+            claim_ids[2]: ("12", "json-v1"),
+            claim_ids[3]: ("1.25", "json-v1"),
+            claim_ids[4]: ('"1..6"', "json-v1"),
+        }
+        assert apply_migrations(store) == SCHEMA_VERSION
+    finally:
+        store.run("MATCH (c:Claim) WHERE c.claim_id IN $ids DELETE c", {"ids": claim_ids})
         store.close()

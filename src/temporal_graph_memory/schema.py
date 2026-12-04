@@ -7,8 +7,9 @@ from dataclasses import dataclass
 from time import time_ns
 
 from temporal_graph_memory.graph_store import GraphStore
+from temporal_graph_memory.values import encode_legacy_value, is_value_type
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,10 +188,44 @@ def _apply_write_schema(store: GraphStore) -> None:
         store.ensure_constraint("UNIQUE", "Ruling", (key,))
 
 
+def _migrate_value_encoding(store: GraphStore) -> None:
+    """Convert pre-v3 claim values once, tagging each converted node for safe retry."""
+    rows = store.run(
+        "MATCH (c:Claim) WHERE c.value_encoding IS NULL OR c.value_encoding <> $encoding "
+        "RETURN c.claim_id, c.value, c.value_type",
+        {"encoding": "json-v1"},
+    ).rows
+    updates = []
+    for claim_id, value, value_type in rows:
+        if not isinstance(claim_id, str) or not isinstance(value, str):
+            raise SchemaInvariantError("Legacy Claim has invalid identity or value")
+        if not is_value_type(value_type):
+            raise SchemaInvariantError(f"Unsupported legacy value type: {value_type}")
+        updates.append(
+            {
+                "claim_id": claim_id,
+                "value": encode_legacy_value(value, value_type),
+            }
+        )
+    if updates:
+        store.run(
+            "UNWIND $updates AS item "
+            "MATCH (c:Claim {claim_id: item.claim_id}) "
+            "SET c.value = item.value, c.value_encoding = $encoding "
+            "RETURN count(c)",
+            {"updates": updates, "encoding": "json-v1"},
+        )
+    store.ensure_constraint("MANDATORY", "Claim", ("value_encoding",))
+
+
 def apply_migrations(store: GraphStore) -> int:
     """Apply all known migrations once and return the latest schema version."""
     applied = 0
-    for version, migration in ((1, _apply_initial_schema), (2, _apply_write_schema)):
+    for version, migration in (
+        (1, _apply_initial_schema),
+        (2, _apply_write_schema),
+        (3, _migrate_value_encoding),
+    ):
         found = store.run(
             "MATCH (v:SchemaVersion {version: $version}) RETURN v.version",
             {"version": version},

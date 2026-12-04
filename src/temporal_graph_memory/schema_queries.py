@@ -37,7 +37,7 @@ RETURN c.claim_id, c.predicate, c.scope, c.value, c.status
 ORDER BY c.entity_id, c.predicate, c.scope
 """
 
-CLAIMS_KNOWN_AT = """
+CLAIMS_FIRST_RECORDED_BY = """
 MATCH (c:Claim)
 WHERE c.entity_id = $entity_id
   AND c.recorded_at <= $at
@@ -106,7 +106,7 @@ EXAMPLE_QUERIES = {
     "current_value": CURRENT_VALUE,
     "slot_history": SLOT_HISTORY,
     "claims_valid_at": CLAIMS_VALID_AT,
-    "claims_known_at": CLAIMS_KNOWN_AT,
+    "claims_first_recorded_by": CLAIMS_FIRST_RECORDED_BY,
     "open_conflicts": OPEN_CONFLICTS,
     "dependents": DEPENDENTS,
     "provenance_chain": PROVENANCE_CHAIN,

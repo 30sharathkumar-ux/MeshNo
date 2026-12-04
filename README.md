@@ -61,11 +61,23 @@ to check the policy table and graph round trips for all six actions.
 
 ## Transactional writes
 
+The [bi-temporal query guide](docs/temporal.md) covers valid-time and
+recorded-time reads, corrections, and gaps in the timeline. Historical
+recorded-time snapshots use `TemporalReader.value_known_at`; the schema's
+`claims_first_recorded_by` Cypher example is only an original-recording filter
+and does not reconstruct past node state.
+
 After connecting a graph store and applying migrations, use `ClaimWriter` for
 ingestion, conflict resolution, and undo. The [write path guide](docs/write-path.md)
 covers the Python interface, revision checks, retries, and reversal behavior.
 Run `python -m pytest tests/test_writes.py -q` with FalkorDB running to exercise
 the write service against an isolated graph.
+
+Run the Server A write-path walkthrough against FalkorDB with
+`python scripts/demo_server_a.py`. It uses the `server_a_demo` graph by default
+and leaves its uniquely named demo records in that graph. Override the dates or
+graph with `--effective-date YYYY-MM-DD`, `--reported-date YYYY-MM-DD`, and
+`--graph GRAPH_NAME`.
 
 Configuration is read from environment variables: `APP_ENV`, `LOG_LEVEL`,
 `FALKORDB_HOST`, `FALKORDB_PORT`, and `FALKORDB_GRAPH`. Defaults are suitable
