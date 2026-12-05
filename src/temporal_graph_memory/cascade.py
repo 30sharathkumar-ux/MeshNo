@@ -17,6 +17,12 @@ class CascadeEntry(Record):
     strength: float | None = None
 
 
+class DependencyEdge(Record):
+    source: str
+    dependent: str
+    strength: float
+
+
 class CascadeReport(Record):
     ruling_id: str
     roots: tuple[str, ...]
@@ -24,6 +30,7 @@ class CascadeReport(Record):
     policy: CascadePolicy
     entries: tuple[CascadeEntry, ...]
     truncated: bool
+    edges: tuple[DependencyEdge, ...] | None = None
 
 
 NEIGHBORS = """
@@ -172,4 +179,9 @@ def plan_cascade(
         policy=policy,
         entries=tuple(entries),
         truncated=truncated,
+        edges=tuple(
+            DependencyEdge(source=source, dependent=child, strength=weight)
+            for source in sorted(children)
+            for child, weight in sorted(children[source])
+        ),
     )

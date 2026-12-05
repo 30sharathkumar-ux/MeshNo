@@ -5,7 +5,6 @@ import json
 import logging
 import os
 import re
-from pathlib import Path
 from typing import Any
 
 from mcp import types
@@ -15,16 +14,13 @@ from pydantic import ValidationError
 from redis.exceptions import RedisError
 
 from temporal_graph_memory.config import Settings
-from temporal_graph_memory.decision_engine import Policy
 from temporal_graph_memory.graph_store import FalkorDBGraphStore
 from temporal_graph_memory.logging_config import configure_logging
 from temporal_graph_memory.mcp_tools import TOOLS, Services
-from temporal_graph_memory.predicate_registry import PredicateRegistry
-from temporal_graph_memory.recall import BudgetTooSmall, RecallPlanner
-from temporal_graph_memory.schema import apply_migrations
+from temporal_graph_memory.recall import BudgetTooSmall
+from temporal_graph_memory.runtime import initialize
 from temporal_graph_memory.temporal import IncompleteHistory
 from temporal_graph_memory.writes import (
-    ClaimWriter,
     CommitRejected,
     KeyReuse,
     MissingRecord,
@@ -140,25 +136,9 @@ async def serve() -> None:
     settings = Settings.from_env()
     configure_logging(settings.log_level)
     store = FalkorDBGraphStore(settings)
-    packaged = Path(__file__).with_name("settings")
-    defaults = packaged if packaged.is_dir() else Path(__file__).resolve().parents[2] / "settings"
     try:
-        store.connect()
-        apply_migrations(store)
-        registry = PredicateRegistry.from_yaml(
-            store, defaults / "predicates.yaml", initialize_only=True
-        )
-        agent = os.environ.get("MESHNO_AGENT_ID", "local-host")
-        if not agent.strip() or len(agent) > 128:
-            raise ValueError("MESHNO_AGENT_ID must contain 1–128 characters")
-        writer = ClaimWriter(
-            store,
-            Policy.load(defaults / "rulings.yaml"),
-            registry,
-            actor=os.environ.get("MESHNO_ACTOR", agent),
-        )
         server = create_server(
-            Services(store, writer, RecallPlanner(store), agent),
+            initialize(store, "local-host"),
             os.environ.get("TOOL_PREFIX", "meshno"),
         )
         async with stdio_server() as (reader, writer_stream):

@@ -1,6 +1,62 @@
 # Temporal Graph Memory
 
-Python 3.11+ scaffold for a temporal graph memory service backed by FalkorDB.
+Temporal graph memory backed by FalkorDB, with a FastAPI service and a React review dashboard.
+
+## Run the dashboard
+
+Use Python 3.11+, Node 22.12+ with npm, GNU Make, and a running Docker engine.
+From the repository root, install dependencies once with `make setup` and `npm ci`.
+Then run these commands in two terminals.
+
+```sh
+make run-api
+```
+
+```sh
+npm run dev
+```
+
+Open the [dashboard](http://127.0.0.1:5173). The API target starts FalkorDB and
+waits for it to be healthy. Vite forwards `/api` requests to port 8000. The
+[OpenAPI explorer](http://127.0.0.1:8000/docs) includes ingestion, recall,
+history, review actions, rulings, undo, cascade reports, demo seeding, and health.
+`npm run build` type-checks and builds the dashboard.
+
+### Manual click-through
+
+1. Click **Seed demo**. Each click adds an independent Atlas entity with five
+   slots and selects its Python version timeline.
+2. Compare **Valid time** and **Recorded time**. Python 3.10, 3.11, and 3.12
+   have three effective intervals. Recorded time also shows what the graph
+   believed before each migration report. Expand **Exact interval timestamps**
+   to inspect the UTC boundaries.
+3. In **Decision feed**, find the **replace** ruling for `python_version` at
+   revision 2. Click **Cascade**. Follow Python 3.10 to the build team and
+   then the platform team. The report marks them **NEEDS_RECOMPUTE** and
+   **UNCERTAIN** respectively.
+4. Open **Conflict queue**. Compare the service catalog's Postgres assertion
+   with the deployment report's SQLite assertion. Enter a review reason and
+   click **keep new**. The dispute leaves the queue.
+5. In **Decision feed**, click **Undo** on the new **keep new** ruling.
+   Return to **Conflict queue** to see the reopened dispute. The feed polls
+   every five seconds and refreshes after local actions.
+6. In **Quarantine**, release the separate `eu-west-1` claim. Return to
+   **Timeline**, select `deploy_region`, and inspect its recorded history.
+   The database challenger has a **Review dispute** action.
+
+### API configuration
+
+Set `MESHNO_API_KEY` before starting the API to require an `X-API-Key` header.
+Enter it under **API access** in the dashboard or **Authorize** in Swagger UI.
+The dashboard keeps the key in page memory. Set `MESHNO_CORS_ORIGINS` to a
+comma-separated origin list. Defaults permit localhost and 127.0.0.1 on port 5173.
+Set `FALKORDB_GRAPH` to choose the database graph (default `memory`).
+
+REST errors use `{"error":{"code":"…","message":"…"}}`. Recall returns
+model-safe context. History, conflicts, and quarantine expose the original
+claim values for human review. Cascade reports record the dependency edges
+and strengths at decision time. For older reports, the dashboard combines
+the stored node statuses with the available graph edges.
 
 ## Local development
 

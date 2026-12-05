@@ -19,8 +19,8 @@ lint:
 type-check:
 	mypy src
 
-run-api:
-	uvicorn temporal_graph_memory.api:app --reload
+run-api: up
+	python -m uvicorn temporal_graph_memory.api:app --reload --reload-dir src
 
 run-mcp:
 	python -m temporal_graph_memory.mcp_server
