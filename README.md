@@ -2,6 +2,34 @@
 
 Temporal graph memory backed by FalkorDB, with a FastAPI service and a React review dashboard.
 
+Each assertion has a scoped identity, provenance and validity window. A decision engine records why a claim was accepted, refined, quarantined or sent for review. Overwrite memory discards the earlier state. An append-only latest-wins store keeps the records but can choose a late historical report as the current value and leave contradictions undisclosed. Meshno keeps both valid-time and recorded-time history and tracks the dependencies affected by a change.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  Agent[Agent or MCP host] --> MCP[MCP stdio server]
+  UI[React dashboard] --> API[FastAPI REST]
+  MCP --> Writer[Claim writer and policy]
+  API --> Writer
+  MCP --> Recall[Intent-routed recall]
+  API --> Recall
+  Writer --> Cascade[Dependency cascade]
+  Writer --> Graph[(FalkorDB graph)]
+  Cascade --> Graph
+  Recall --> Graph
+```
+
+The writer classifies an incoming assertion against its scoped slot, commits the ruling and claim changes, and records cascade results. Recall reconstructs claim history and discloses relevant conflicts.
+
+## Screenshots
+
+- **Timeline placeholder** — insert a screenshot of the valid and recorded time toggle and claim intervals.
+- **Decision and cascade placeholder** — insert a screenshot of the ruling feed and affected dependency graph.
+- **Review placeholder** — insert a screenshot of the conflict queue and quarantine view.
+
+The [three-minute demo script](docs/demo-script.md) gives exact actions and narration. The [design notes](DESIGN_NOTES.md), [limitations](LIMITATIONS.md), and [design pillar checklist](docs/design-pillars.md) accompany the demo. License recommendations and third-party attribution are in [NOTICE](NOTICE.md).
+
 ## Run the demo
 
 From the repository root, with Python 3.11+, Node.js 22.12+, GNU Make and Docker Compose installed, start Docker and install the dependencies once.
@@ -27,6 +55,24 @@ Run `make run-api` in one terminal and `npm run dev` in another. The API target 
 Set `MESHNO_API_KEY` before startup to require the `X-API-Key` header. Use **API access** in the dashboard or **Authorize** in Swagger UI to enter it. The dashboard keeps the key in page memory. Set `MESHNO_CORS_ORIGINS` to a comma-separated list of allowed origins. The defaults allow localhost and 127.0.0.1 on port 5173.
 
 The [OpenAPI schema](http://127.0.0.1:8001/openapi.json) includes request and response models for ingestion, recall, history, conflict resolution, quarantine, release, rulings, undo, cascade reports and health. API errors use `{"error":{"code":"...","message":"..."}}`.
+
+### MCP setup
+
+With FalkorDB running and the package installed, add this to Claude Desktop's `claude_desktop_config.json` or Cursor's `.cursor/mcp.json`. Replace the executable path with the absolute path to the Python interpreter used by `make setup`.
+
+```json
+{
+  "mcpServers": {
+    "meshno": {
+      "command": "C:/absolute/path/to/python.exe",
+      "args": ["-m", "temporal_graph_memory.mcp_server"],
+      "env": {"FALKORDB_GRAPH": "memory", "MESHNO_AGENT_ID": "my-agent"}
+    }
+  }
+}
+```
+
+The [MCP guide](docs/mcp.md) covers host-specific paths, tools and an example exchange.
 
 The [hardening audit](docs/hardening-audit.md) records coverage, security evidence, failure behavior and the 10,000-claim benchmark.
 
