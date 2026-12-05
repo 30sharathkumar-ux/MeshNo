@@ -2,7 +2,6 @@ from uuid import uuid4
 
 import pytest
 
-from temporal_graph_memory.config import Settings
 from temporal_graph_memory.graph_store import FalkorDBGraphStore
 from temporal_graph_memory.schema import SCHEMA_VERSION, apply_migrations
 from temporal_graph_memory.schema_queries import EXAMPLE_QUERIES
@@ -75,9 +74,9 @@ RETURN $entity_id
 DELETE_SEED = "MATCH (n) WHERE n.seed_token = $seed DETACH DELETE n"
 
 
-def test_migration_is_idempotent_and_example_queries_return_seeded_rows() -> None:
-    store = FalkorDBGraphStore(Settings.from_env())
-    store.connect()
+def test_migration_is_idempotent_and_example_queries_return_seeded_rows(
+    store: FalkorDBGraphStore,
+) -> None:
     seed = uuid4().hex
     ids = {
         key: f"{key}-{seed}"
@@ -164,12 +163,9 @@ def test_migration_is_idempotent_and_example_queries_return_seeded_rows() -> Non
         assert store.run(EXAMPLE_QUERIES["single_slot_overlaps"], {}).rows == ()
     finally:
         store.run(DELETE_SEED, {"seed": seed})
-        store.close()
 
 
-def test_value_encoding_migration_converts_existing_claims() -> None:
-    store = FalkorDBGraphStore(Settings.from_env())
-    store.connect()
+def test_value_encoding_migration_converts_existing_claims(store: FalkorDBGraphStore) -> None:
     token = uuid4().hex
     claim_ids = [
         f"legacy-{value_type}-{token}"
@@ -227,4 +223,3 @@ def test_value_encoding_migration_converts_existing_claims() -> None:
         assert apply_migrations(store) == SCHEMA_VERSION
     finally:
         store.run("MATCH (c:Claim) WHERE c.claim_id IN $ids DELETE c", {"ids": claim_ids})
-        store.close()

@@ -62,6 +62,11 @@ RETURN DISTINCT d.claim_id
 _SEVERITY = ("ACTIVE", "STALE", "UNCERTAIN", "NEEDS_RECOMPUTE")
 
 
+def dependent_status(previous: str, weight: float, policy: CascadePolicy) -> str:
+    severity = 3 if weight >= policy.strong else 2 if weight >= policy.medium else 1
+    return _SEVERITY[max(severity, _SEVERITY.index(previous))]
+
+
 def plan_cascade(
     store: GraphStore, ruling_id: str, roots: list[str], at: int, policy: CascadePolicy
 ) -> CascadeReport:
@@ -159,8 +164,7 @@ def plan_cascade(
                 else "Invalidation stopped at an upstream dependent."
             )
         else:
-            severity = 3 if weight >= policy.strong else 2 if weight >= policy.medium else 1
-            new = _SEVERITY[max(severity, _SEVERITY.index(old))]
+            new = dependent_status(old, weight, policy)
             reason = f"Lost support with dependency strength {weight:g}."
         entries.append(
             CascadeEntry(

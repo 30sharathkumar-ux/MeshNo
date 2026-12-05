@@ -61,6 +61,10 @@ class Failure(BaseModel):
     error: Problem
 
 
+class Health(BaseModel):
+    status: Literal["ok"]
+
+
 class RecalledClaim(BaseModel):
     claim_id: str
     label: Literal["CURRENT", "HISTORICAL", "CONTESTED", "STALE", "QUARANTINED-hidden"]
@@ -160,7 +164,9 @@ def create_app() -> FastAPI:
     async def http_error(_: Request, exc: HTTPError) -> JSONResponse:
         return failed(
             exc.status_code,
-            {401: "unauthorized", 404: "not_found"}.get(exc.status_code, "http_error"),
+            {401: "unauthorized", 404: "not_found", 503: "store_unavailable"}.get(
+                exc.status_code, "http_error"
+            ),
             str(exc.detail),
         )
 
@@ -193,10 +199,10 @@ def create_app() -> FastAPI:
         app.add_exception_handler(cls, domain)
 
     @app.get("/health")
-    def health(s: S) -> dict[str, str]:
+    def health(s: S) -> Health:
         if not s.store.health_check():
             raise HTTPException(503, "FalkorDB is unavailable.")
-        return {"status": "ok"}
+        return Health(status="ok")
 
     @app.post("/ingest")
     def ingest(body: Remember, s: S) -> WriteResult:

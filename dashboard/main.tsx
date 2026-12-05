@@ -193,6 +193,7 @@ function App() {
       } catch (e) {
         if (alive) {
           setOnline(false);
+          setData(blank);
           setReadError((e as Error).message);
           if ((e as { status: number }).status === 401) setAuth(true);
         }
@@ -232,11 +233,11 @@ function App() {
   const section = sections[view],
     options = data.slots.filter((s) => s.entity === data.entity);
   function changeView(i: number) {
+    if (view !== i) setWaiting(true);
     setView(i);
     setNotice("");
     setError("");
   }
-  const docs = "http://" + window.location.hostname + ":8000/docs";
   return (
     <div className="shell">
       <a className="skip" href="#main">
@@ -267,7 +268,7 @@ function App() {
           ))}
         </nav>
         <div className="sidebottom">
-          <a href={docs} target="_blank" rel="noreferrer">
+          <a href="/docs" target="_blank" rel="noreferrer">
             <BookOpen size={17} />
             API reference
             <ArrowUpRight size={14} />
@@ -345,7 +346,7 @@ function App() {
                   refresh();
                 }}
               >
-                Retry
+                Refresh graph data
               </button>
             </div>
           )}
@@ -363,8 +364,9 @@ function App() {
           <div className="filterbar">
             <SlidersHorizontal size={17} />
             <label>
-              Entity
+              <span id="entity-label">Entity</span>
               <select
+                aria-labelledby="entity-label"
                 value={data.entity}
                 disabled={!data.slots.length}
                 onChange={(e) => {
@@ -382,8 +384,9 @@ function App() {
             </label>
             {view === 0 && (
               <label>
-                Slot
+                <span id="slot-label">Slot</span>
                 <select
+                  aria-labelledby="slot-label"
                   value={data.slot ? slotName(data.slot) : ""}
                   disabled={!options.length}
                   onChange={(e) => setSlot(e.target.value)}
@@ -455,7 +458,7 @@ function App() {
             </div>
           ) : readError ? (
             <Empty>
-              Graph records are unavailable. Retry the connection above.
+              Graph records are unavailable. Refresh the connection above.
             </Empty>
           ) : (
             <>
@@ -501,8 +504,9 @@ function App() {
                     </h2>
                     {data.cascadeId && (
                       <label>
-                        Trigger{" "}
+                        <span id="trigger-label">Trigger</span>
                         <select
+                          aria-labelledby="trigger-label"
                           value={data.cascadeId}
                           onChange={(e) => setReport(e.target.value)}
                         >
