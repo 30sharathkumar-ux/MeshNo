@@ -19,10 +19,10 @@ from temporal_graph_memory.slots import SlotKey, canonical_text
 
 UnknownPolicy = Literal["reject", "auto-register", "ask"]
 
-_UPSERT = """
+_WRITE_DEFINITIONS = """
 UNWIND $definitions AS definition
-MERGE (p:Predicate {name: definition.name})
-SET p.cardinality = definition.cardinality,
+MERGE (p:Predicate {{name: definition.name}})
+{assignment} p.cardinality = definition.cardinality,
     p.value_type = definition.value_type,
     p.normalizer = definition.normalizer,
     p.scope_dimensions = definition.scope_dimensions,
@@ -134,14 +134,19 @@ class PredicateRegistry:
         self._logger = logging.getLogger(__name__)
 
     @classmethod
-    def from_yaml(cls, store: GraphStore, path: Path) -> PredicateRegistry:
+    def from_yaml(
+        cls, store: GraphStore, path: Path, *, initialize_only: bool = False
+    ) -> PredicateRegistry:
         """Validate the YAML before upserting definitions in a single query."""
         settings = RegistrySettings.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
         definitions = settings.predicates
         if len({definition.name for definition in definitions}) != len(definitions):
             raise ValueError("Duplicate predicate names after normalization")
         if definitions:
-            store.run(_UPSERT, {"definitions": [item.graph_properties() for item in definitions]})
+            query = _WRITE_DEFINITIONS.format(
+                assignment="ON CREATE SET" if initialize_only else "SET"
+            )
+            store.run(query, {"definitions": [item.graph_properties() for item in definitions]})
         return cls(store, settings.unknown_policy)
 
     def resolve_slot(

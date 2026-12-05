@@ -29,6 +29,9 @@ The graph model, migration behavior, invariants, indexes, and parameterized
 Cypher examples are documented in [docs/schema.md](docs/schema.md). The API and
 MCP server apply graph migrations at startup.
 
+The [MCP host guide](docs/mcp.md) includes Claude Desktop and Cursor configuration,
+tool contracts, and a transcript of a conflict resolved through the stdio plugin.
+
 ## Predicate registry
 
 Load the software-ops definitions into a running FalkorDB instance.
