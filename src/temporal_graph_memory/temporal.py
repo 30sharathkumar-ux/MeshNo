@@ -15,6 +15,7 @@ from temporal_graph_memory.values import value_text
 _READ = """
 MATCH (c:Claim {entity_id:$entity})
 WHERE $all_slots OR (c.predicate=$attribute AND c.scope=$scope)
+WITH c WHERE ($all_ids OR c.claim_id IN $ids) AND ($any_start OR c.valid_from <= $at)
 OPTIONAL MATCH (c)-[:RULED_BY]->(r:Ruling)
 OPTIONAL MATCH (r)-[:REVERSES]->(original:Ruling)
 RETURN properties(c), r.revision, r.created_at, r.before, r.action, r.result,
@@ -69,7 +70,14 @@ class TemporalReader:
     def __init__(self, store: GraphStore):
         self.store = store
 
-    def _read(self, entity: str, slot: SlotKey | None) -> tuple[ClaimRevision, ...]:
+    def _read(
+        self,
+        entity: str,
+        slot: SlotKey | None,
+        *,
+        ids: tuple[str, ...] | None = None,
+        started_by: int | None = None,
+    ) -> tuple[ClaimRevision, ...]:
         rows = self.store.run(
             _READ,
             {
@@ -77,6 +85,10 @@ class TemporalReader:
                 "all_slots": slot is None,
                 "attribute": slot.attribute if slot else "",
                 "scope": slot.scope_json if slot else "",
+                "all_ids": ids is None,
+                "ids": list(ids or ()),
+                "any_start": started_by is None,
+                "at": started_by,
             },
         ).rows
         revisions: list[ClaimRevision] = []
@@ -100,16 +112,21 @@ class TemporalReader:
             )
         )
 
-    def history(self, slot: SlotKey) -> tuple[ClaimRevision, ...]:
-        return self._read(slot.entity, slot)
+    def history(
+        self, slot: SlotKey, *, ids: tuple[str, ...] | None = None, started_by: int | None = None
+    ) -> tuple[ClaimRevision, ...]:
+        return self._read(slot.entity, slot, ids=ids, started_by=started_by)
 
     def model_context(self, slot: SlotKey, valid_T: int, known_T: int | None = None) -> str:
-        claims = (
-            self.value_valid_at(slot, valid_T)
-            if known_T is None
-            else self.value_known_at(slot, valid_T, known_T)
+        from temporal_graph_memory.intents import Route
+        from temporal_graph_memory.recall import RecallPlanner
+
+        packet = RecallPlanner(self.store).recall(
+            slot, Route(intent="AS_OF", at=valid_T), known_at=known_T, token_budget=2**31
         )
-        return json.dumps({"untrusted_memory": [r.for_model() for r in claims]}, ensure_ascii=True)
+        return json.dumps(
+            {"untrusted_memory": [c.for_model(slot) for c in packet.claims]}, ensure_ascii=True
+        )
 
     def timeline(self, entity: str) -> tuple[ClaimRevision, ...]:
         return self._read(canonical_text(entity), None)

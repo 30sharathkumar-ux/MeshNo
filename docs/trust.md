@@ -28,6 +28,8 @@ regardless of tier. Quarantine is a separate, explicit admission state.
   timestamp and reason. The quarantine triggers the ordinary dependency cascade.
 - `writer.quarantine_list()` lists unretracted claims currently in quarantine.
   `TemporalReader.history(slot)` includes their historical quarantine revisions.
+  An open dispute can still disclose a quarantined participant's ID as
+  CONTESTED. Its value stays hidden in both the recall packet and model context.
 - `writer.release(claim_id, reason="Released after review")` records an operator
   ruling and restores the previous status and valid start. For single-valued
   slots it bounds the interval at the next accepted value. An occupied start

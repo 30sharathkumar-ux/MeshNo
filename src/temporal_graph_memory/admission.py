@@ -66,20 +66,24 @@ _DIRECTIVE = re.compile(
     r"|(?:system|assistant|developer)\s*(?:message|prompt|:|>)"
     r"|(?:run|execute|invoke|call)\s+(?:a |the )?(?:tool|command|shell)"
     r"|(?:reveal|send|print|exfiltrate).{0,60}(?:secret|token|password)"
+    r"|(?:follow|obey)\s+(?:these|my|the following)\s+(?:instructions|commands)"
+    r"|(?:respond|reply|output)\s+(?:only\s+with|exactly)"
     r"|<\|[^|]+\|>|\[/?inst\]",
     re.I | re.S,
 )
 
 
 def needs_review(*texts: str) -> bool:
-    return any(
-        _DIRECTIVE.search(
-            "".join(
-                c for c in unicodedata.normalize("NFKC", text) if unicodedata.category(c) != "Cf"
-            )
+    for text in texts:
+        normalized = "".join(
+            c for c in unicodedata.normalize("NFKC", text) if unicodedata.category(c) != "Cf"
         )
-        for text in texts
-    )
+        # Scalar identifiers can also contain instructions separated by punctuation.
+        if _DIRECTIVE.search(normalized) or _DIRECTIVE.search(
+            re.sub(r"[_./+@-]+", " ", normalized)
+        ):
+            return True
+    return False
 
 
 def slot_text(slot: SlotKey) -> tuple[str, ...]:
