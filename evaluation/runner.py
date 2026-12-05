@@ -41,7 +41,13 @@ def evaluate(factory: Callable[[], MemoryAdapter], cases: Sequence[Case] = CASES
     results = {}
     totals = {metric: {"correct": 0, "total": 0} for metric in METRICS}
     for case in cases:
-        checks = run_case(case, factory())
+        adapter = factory()
+        try:
+            checks = run_case(case, adapter)
+        finally:
+            close = getattr(adapter, "close", None)
+            if close is not None:
+                close()
         results[case.name] = {
             "passed": all(c.passed for c in checks),
             "checks": [{**asdict(c), "passed": c.passed} for c in checks],

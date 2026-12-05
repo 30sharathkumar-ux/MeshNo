@@ -62,7 +62,7 @@ class IngestRequest(Record):
     entity: str
     attribute: str
     scope: dict[str, str] = Field(default_factory=dict)
-    value: str
+    value: str = Field(max_length=2048)
     source_kind: Literal["message", "document"]
     source_id: str
     agent_id: str

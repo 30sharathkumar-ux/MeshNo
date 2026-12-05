@@ -28,38 +28,28 @@ Set `MESHNO_API_KEY` before startup to require the `X-API-Key` header. Use **API
 
 The [OpenAPI schema](http://127.0.0.1:8001/openapi.json) includes request and response models for ingestion, recall, history, conflict resolution, quarantine, release, rulings, undo, cascade reports and health. API errors use `{"error":{"code":"...","message":"..."}}`.
 
+The [hardening audit](docs/hardening-audit.md) records coverage, security evidence, failure behavior and the 10,000-claim benchmark.
+
 ## Local development
 
 ### Offline Server A evaluation
 
-After installing the Python project, run the comparison from the repository root.
+Run `python -m evaluation` with FalkorDB running on loopback port 6379.
+The suite uses local settings and creates and removes a unique graph per case.
+It requires no internet service or LLM. The real adapter calls the production
+writer and scores recall packets. The in-memory adapter scores policy decisions
+and its own revision projection. Rules-lite ignores scope and dependencies and
+selects by recording time with a ten-tick penalty for chat sources.
 
-```sh
-python -m evaluation
-```
-
-The command prints scores, lists each system's failing cases, and writes
-`evaluation-report.json` with expected and actual results for every check.
-It exits nonzero if the temporal adapter fails a selected case. Use
-`--scenario late-history` to replay one case or `--report PATH` to select the output.
-Each run starts with fresh memory, fixed timestamps and fixed IDs.
-
-The assignment text in this checkout has a placeholder for the six official cases.
-The included fixtures exercise six behaviors drawn from the Server A walkthrough,
-decision policy and dependency examples. The offline temporal adapter uses the
-production classifier, decision policy and dependency severity rules. It stores
-revisions in memory and exercises direct dependencies. Database persistence,
-multi-hop cascade planning and API behavior have separate integration tests.
-
-| System | Cases | Current state | Decision action | Contradiction disclosure | Stale detection | Provenance | Late history |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Temporal (offline) | 6/6 | 7/7 | 13/13 | 1/1 | 1/1 | 4/4 | 7/7 |
-| Naive overwrite | 1/6 | 5/7 | 10/13 | 0/1 | 0/1 | 2/4 | 4/7 |
-| Append latest-wins | 2/6 | 5/7 | 10/13 | 0/1 | 0/1 | 3/4 | 6/7 |
+The command prints all five rows and writes `evaluation-report.json` with each
+expected and observed result. Use `--scenario late-history` to replay one case
+or `--report PATH` to select the output. Either temporal adapter failing a case
+gives a nonzero exit after the report is written. The nine project-derived
+fixtures include three additional equal-date disagreements requiring review.
 
 Each fraction counts exact matches over eligible checks. Current-state checks
 compare the accepted values per scoped slot. Action checks compare every write.
-Disclosure requires both disputed values. Stale detection requires the affected ID
+Disclosure requires both disputed claim IDs. Stale detection requires the affected ID
 and status. Clean-slot controls also gate the case. Provenance requires the
 complete set of agent/source pairs. History checks independently specify valid
 and recorded cutoffs, including the migration boundary and the late backfill.

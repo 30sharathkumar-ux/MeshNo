@@ -1,5 +1,6 @@
 """REST endpoints for temporal recall and human graph review."""
 
+import json
 import os
 import secrets
 from collections.abc import AsyncIterator
@@ -120,6 +121,16 @@ S = Annotated[Services, Depends(services)]
 api_key = APIKeyHeader(name="X-API-Key", auto_error=False)
 
 
+async def unique_ingest_fields(request: Request) -> None:
+    def unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        fields = dict(pairs)
+        if len(fields) != len(pairs):
+            raise ValueError("Duplicate JSON object key in ingest request")
+        return fields
+
+    json.loads(await request.body(), object_pairs_hook=unique)
+
+
 def create_app() -> FastAPI:
     key = os.environ.get("MESHNO_API_KEY")
 
@@ -204,7 +215,7 @@ def create_app() -> FastAPI:
             raise HTTPException(503, "FalkorDB is unavailable.")
         return Health(status="ok")
 
-    @app.post("/ingest")
+    @app.post("/ingest", dependencies=[Depends(unique_ingest_fields)])
     def ingest(body: Remember, s: S) -> WriteResult:
         return s.writer.ingest_claim(IngestRequest(**body.model_dump(), agent_id=s.agent_id))
 

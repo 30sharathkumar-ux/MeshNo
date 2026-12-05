@@ -1,7 +1,7 @@
 .PHONY: setup up down test lint type-check run-api run-mcp
 
 setup:
-	python -m pip install -e ".[dev]"
+	python -m pip install -c requirements-ci.txt -e ".[dev]"
 
 up:
 	docker compose up -d --wait

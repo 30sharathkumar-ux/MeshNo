@@ -5,9 +5,10 @@ import json
 from collections.abc import Callable
 from pathlib import Path
 
-from .adapters import LatestWins, TemporalMemory
+from .adapters import LatestWins, RulesLite, TemporalMemory
 from .runner import evaluate
 from .scenarios import CASES, METRICS, MemoryAdapter
+from .store import StoreMemory
 
 
 def main() -> int:
@@ -17,12 +18,14 @@ def main() -> int:
     args = parser.parse_args()
     cases = [c for c in CASES if not args.scenario or c.name == args.scenario]
     systems: dict[str, Callable[[], MemoryAdapter]] = {
-        "Temporal (offline)": TemporalMemory,
+        "Temporal (in-memory)": TemporalMemory,
+        "Temporal (FalkorDB)": StoreMemory,
+        "Rules-lite": RulesLite,
         "Naive overwrite": lambda: LatestWins(append=False),
         "Append latest-wins": lambda: LatestWins(append=True),
     }
     reports = {name: evaluate(factory, cases) for name, factory in systems.items()}
-    output = {"schema_version": 1, "suite": "project-derived-server-a", "systems": reports}
+    output = {"schema_version": 2, "suite": "project-derived-server-a", "systems": reports}
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(output, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     print(f"{'System':20} {'cases':>7}" + "".join(f"{m:>12}" for m in METRICS))
@@ -36,7 +39,12 @@ def main() -> int:
                 failed = sorted({c["metric"] for c in result["checks"] if not c["passed"]})
                 print(f"  {scenario} ({', '.join(failed)})")
     print(f"Report written to {args.report}")
-    return int(reports["Temporal (offline)"]["passed"] != len(cases))
+    return int(
+        any(
+            reports[name]["passed"] != len(cases)
+            for name in ("Temporal (in-memory)", "Temporal (FalkorDB)")
+        )
+    )
 
 
 if __name__ == "__main__":

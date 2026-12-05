@@ -42,7 +42,13 @@
       "needs_review": false,
       "known_from": 172800000,
       "known_to": null,
-      "contested_only": false
+      "contested_only": false,
+      "support": [
+        [
+          "sqlite-reader",
+          "sqlite-manifest"
+        ]
+      ]
     }
   ],
   "contested_ids": [],

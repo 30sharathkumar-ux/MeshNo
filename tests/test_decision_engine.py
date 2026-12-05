@@ -243,3 +243,23 @@ def test_persisted_ruling_is_retryable(value, start, cap, action):
     finally:
         store.run("MATCH (r:Ruling {claim_id:$claim}) DELETE r", {"claim": new.claim_id})
         store.close()
+
+
+@pytest.mark.parametrize("value", ["x..1", "NaN..1", "3..2", "1..Infinity"])
+def test_invalid_range_rejected_by_classifier(value):
+    pred = PRED.model_copy(update={"refinement_comparator": "numeric-range-narrowing"})
+    with pytest.raises(ValueError, match="finite numeric range"):
+        classify(NEW.model_copy(update={"value": value}), [], {"runtime": pred})
+
+
+def test_invalid_policy_and_candidate_snapshot():
+    from temporal_graph_memory.decision_engine import CascadePolicy
+
+    with pytest.raises(ValueError, match="medium must be below strong"):
+        CascadePolicy(medium=0.8, strong=0.8)
+    with pytest.raises(ValueError, match="Repeated tie-breaker"):
+        Policy.model_validate({**POLICY.model_dump(), "tie_breakers": ["trust_tier"] * 2})
+    with pytest.raises(ValueError, match="match the registered predicate"):
+        classify(NEW, [], {"runtime": PRED.model_copy(update={"scope_dimensions": ()})})
+    with pytest.raises(ValueError, match="distinct"):
+        classify(NEW, [NEW], {"runtime": PRED})

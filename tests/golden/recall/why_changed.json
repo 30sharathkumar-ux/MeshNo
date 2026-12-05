@@ -42,7 +42,13 @@
       "needs_review": false,
       "known_from": 172800000,
       "known_to": null,
-      "contested_only": false
+      "contested_only": false,
+      "support": [
+        [
+          "postgres-reader",
+          "postgres-manifest"
+        ]
+      ]
     },
     {
       "claim_id": "00000000000000000000000000000003",
@@ -70,7 +76,13 @@
       "needs_review": false,
       "known_from": 259200000,
       "known_to": null,
-      "contested_only": false
+      "contested_only": false,
+      "support": [
+        [
+          "mysql-reader",
+          "mysql-manifest"
+        ]
+      ]
     },
     {
       "claim_id": "00000000000000000000000000000001",
@@ -98,7 +110,13 @@
       "needs_review": false,
       "known_from": 172800000,
       "known_to": null,
-      "contested_only": false
+      "contested_only": false,
+      "support": [
+        [
+          "sqlite-reader",
+          "sqlite-manifest"
+        ]
+      ]
     },
     {
       "claim_id": "00000000000000000000000000000004",
@@ -126,7 +144,13 @@
       "needs_review": false,
       "known_from": 345600000,
       "known_to": null,
-      "contested_only": false
+      "contested_only": false,
+      "support": [
+        [
+          "oracle-reader",
+          "oracle-manifest"
+        ]
+      ]
     }
   ],
   "contested_ids": [

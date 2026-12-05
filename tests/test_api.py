@@ -90,3 +90,20 @@ def test_http_review_workflow(client):
     packet = client.post("/recall", json={**slot, "attribute": "owner"}).json()
     assert any(c["claim_id"] == receipt["claim_id"] for c in packet["claims"])
     assert client.get("/rulings/missing").status_code == 404
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "fields", ['"value":"first","value":"second"', '"scope":{"env":"a","env":"b"}']
+)
+def test_duplicate_ingest_fields_leave_graph_empty(client, fields):
+    import json
+
+    from temporal_graph_memory.mcp_tools import Remember
+
+    body = json.dumps(Remember.example)[:-1] + "," + fields + "}"
+    client.headers["X-API-Key"] = "local-test"
+    response = client.post("/ingest", content=body, headers={"Content-Type": "application/json"})
+    assert response.status_code == 422
+    assert "Duplicate" in response.json()["error"]["message"]
+    assert client.get("/slots").json() == []

@@ -100,7 +100,7 @@ CASES = (
         ("COEXIST", "ASK"),
         (
             Probe("current", DB, ("postgres",)),
-            Probe("disclosure", DB, ("postgres", "redis")),
+            Probe("disclosure", DB, ("alt", "db")),
             Probe("provenance", DB, ("ops/database-runbook",)),
         ),
     ),
@@ -133,3 +133,31 @@ CASES = (
         ),
     ),
 )
+
+# Independent variations exercise distinct slots, arrival intervals and cascade thresholds.
+for name, slot, first, challenger, weight, stale in (
+    ("runtime-review", STAGE, "3.11", "3.13", 0.5, "UNCERTAIN"),
+    ("database-review", DB, "sqlite", "mysql", 0.2, "STALE"),
+    ("runtime-backfill", PY, "3.11", "3.14", 0.85, "NEEDS_RECOMPUTE"),
+):
+    CASES += (
+        Case(
+            name,
+            (
+                Write("base", slot, first, 10, 15, "catalog"),
+                Write("team", BUILD, "Ops", 12, 16, "roster"),
+                Dependency("team", "base", weight),
+                Write("upgrade", slot, challenger, 25, 35, "release-log"),
+                Write("alternative", slot, "unknown", 25, 38, "incident-chat"),
+            ),
+            ("COEXIST", "COEXIST", "REPLACE", "ASK"),
+            (
+                Probe("disclosure", slot, ("alternative", "upgrade")),
+                Probe("stale", BUILD, (f"team/{stale}",)),
+                Probe("history", slot, (first,), 25, 34),
+                Probe("history", slot, (challenger,), 25, 35),
+                Probe("provenance", slot, ("ops/release-log",)),
+                Probe("current", slot, (challenger,)),
+            ),
+        ),
+    )

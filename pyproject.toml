@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling>=1.26"]
+requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [project]
@@ -19,6 +19,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
+    "coverage==7.18.0",
     "hypothesis>=6.0,<7.0",
     "mypy>=1.13,<2.0",
     "pre-commit>=4.0,<5.0",

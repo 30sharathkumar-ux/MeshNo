@@ -10,3 +10,5 @@ htmlcov/
 node_modules/
 dist/
 /evaluation-report.json
+
+.coverage

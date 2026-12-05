@@ -231,3 +231,43 @@ def test_configured_thresholds_and_multiple_dependents_in_one_slot(store, writer
     assert statuses(store, first, second) == {first: "NEEDS_RECOMPUTE", second: "UNCERTAIN"}
     configured.undo_ruling(result.ruling_id)
     assert statuses(store, first, second) == {first: "ACTIVE", second: "ACTIVE"}
+
+
+def test_cascade_alternative_support_paths(store, writer):
+    from temporal_graph_memory.cascade import plan_cascade
+
+    root, anchor, guarded, weak, shared, strong, expired = [
+        claim(writer).claim_id for _ in range(7)
+    ]
+    for child, parent, weight in [
+        (guarded, root, 0.8),
+        (guarded, anchor, 0.9),
+        (weak, guarded, 0.2),
+        (shared, weak, 0.9),
+        (shared, root, 0.5),
+        (strong, guarded, 0.9),
+        (expired, guarded, 0.9),
+    ]:
+        writer.depends_on(child, parent, weight)
+    # This dependent outlives the interval of its supporting claim.
+    store.run("MATCH (c:Claim {claim_id:$id}) SET c.valid_from=30", {"id": expired})
+    store.run("MATCH (c:Claim {claim_id:$id}) SET c.valid_to=25", {"id": guarded})
+    report = plan_cascade(store, "test", [root], 15, CascadePolicy())
+    assert all(e.current == "ACTIVE" for e in report.entries)
+    assert "Independent" in next(e.reason for e in report.entries if e.claim_id == shared)
+    store.run("MATCH (c:Claim {claim_id:$id}) SET c.status='UNCERTAIN'", {"id": guarded})
+    report = plan_cascade(store, "test", [root], 15, CascadePolicy())
+    assert next(e.current for e in report.entries if e.claim_id == guarded) == "UNCERTAIN"
+
+
+def test_cascade_depth_limit_after_protected_shortcut(store, writer):
+    from temporal_graph_memory.cascade import plan_cascade
+
+    root, anchor, guarded, b, c, tail = [claim(writer).claim_id for _ in range(6)]
+    for child, parent in [(guarded, root), (guarded, anchor), (b, root), (c, b), (tail, c), (b, c)]:
+        writer.depends_on(child, parent, 0.9)
+    writer.depends_on(tail, guarded, 0.2)
+    report = plan_cascade(store, "depth", [root], 15, CascadePolicy(max_depth=2))
+    states = {e.claim_id: e.current for e in report.entries}
+    assert report.truncated and states[tail] == "ACTIVE"
+    assert states[b] == states[c] == "NEEDS_RECOMPUTE"

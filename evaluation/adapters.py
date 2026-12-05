@@ -58,7 +58,7 @@ class TemporalMemory:
         for target in ruling.target_ids:
             old = self.claims[target]
             if ruling.action == "ASK":
-                old.dispute.update((old.assertion.value, event.value))
+                old.dispute.update((target, event.id))
             elif ruling.action == "NOOP":
                 old.evidence.add(evidence(event))
             elif ruling.close_at is not None:
@@ -127,3 +127,34 @@ class LatestWins:
         if metric == "provenance":
             return tuple(sorted({evidence(r) for r in eligible if r.value == winner.value}))
         return (winner.value,)
+
+
+class RulesLite(LatestWins):
+    """One winner per entity/attribute. Chat evidence carries a ten-tick recency penalty."""
+
+    def __init__(self) -> None:
+        super().__init__(append=True)
+
+    @staticmethod
+    def rank(event: Write) -> tuple[int, int, str]:
+        penalty = 10 if "chat" in event.source else 0
+        return event.recorded - penalty, event.recorded, event.id
+
+    def ingest(self, event: Write) -> str:
+        rows = self.rows.setdefault(SlotKey(event.slot.entity, event.slot.attribute), [])
+        old = max(rows, key=self.rank, default=None)
+        rows.append(event)
+        if old is None:
+            return "COEXIST"
+        return "REPLACE" if self.rank(event) > self.rank(old) else "NOOP"
+
+    def observe(self, metric: Metric, slot: SlotKey, valid: int, known: int) -> tuple[str, ...]:
+        rows = self.rows.get(SlotKey(slot.entity, slot.attribute), [])
+        winner = max(
+            (r for r in rows if r.valid <= valid and r.recorded <= known),
+            key=self.rank,
+            default=None,
+        )
+        if winner is None or metric in {"stale", "disclosure"}:
+            return ()
+        return (evidence(winner) if metric == "provenance" else winner.value,)

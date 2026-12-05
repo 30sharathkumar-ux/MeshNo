@@ -24,6 +24,15 @@ OPTIONAL MATCH (c)-[:ASSERTED_BY]->(a:Agent)
 OPTIONAL MATCH (c)-[:DERIVED_FROM]->(e:Evidence)
 RETURN c.claim_id,collect(DISTINCT a.agent_id),collect(DISTINCT e.source_id)
 """
+_RULING_SOURCES = """
+MATCH (c:Claim {entity_id:$entity,predicate:$attribute,scope:$scope})-[:RULED_BY]->(r:Ruling)
+WHERE c.claim_id IN $ids AND (r.claim_id=c.claim_id OR r.action='NOOP')
+  AND ($latest OR r.created_at <= $known)
+OPTIONAL MATCH (undo:Ruling)-[:REVERSES]->(r)
+WITH c,r,undo WHERE undo IS NULL OR (NOT $latest AND undo.created_at > $known)
+MATCH (r)-[:ASSERTED_BY]->(a:Agent), (r)-[:DERIVED_FROM]->(e:Evidence)
+RETURN DISTINCT c.claim_id,a.agent_id,e.source_id
+"""
 _DISPUTES = """
 MATCH (c:Claim {entity_id:$entity,predicate:$attribute,scope:$scope})-[e:CONFLICTS_WITH]->(b:Claim)
 RETURN c.claim_id,b.claim_id,e.conflict_id,e.status
@@ -54,6 +63,7 @@ class PacketClaim(Record):
     valid_to: int | None
     agents: tuple[str, ...]
     sources: tuple[str, ...]
+    support: tuple[tuple[str, str], ...] = ()
     ruling: Summary | None
     status: str
     needs_review: bool
@@ -207,9 +217,9 @@ class RecallPlanner:
                 slot, ids=ids, started_by=at if intent.intent in {"NOW", "AS_OF"} else None
             )
             audit = self.store.run(_AUDIT, params).rows
-            sources = self.store.run(
-                _SOURCES, {**params, "ids": sorted({c.claim_id for c in history})}
-            ).rows
+            source_params = {**params, "ids": sorted({c.claim_id for c in history})}
+            sources = self.store.run(_SOURCES, source_params).rows
+            ruling_sources = self.store.run(_RULING_SOURCES, source_params).rows
             if self.store.run(_EPOCH, {}).rows == epoch:
                 break
         else:
@@ -230,6 +240,9 @@ class RecallPlanner:
             for cid, agents, docs in sources
             if isinstance(agents, list) and isinstance(docs, list)
         }
+        support: dict[str, set[tuple[str, str]]] = {}
+        for claim_id, agent, source in ruling_sources:
+            support.setdefault(str(claim_id), set()).add((str(agent), str(source)))
         chain = []
         last: dict[str, Summary] = {}
         states: dict[str, str] = {}
@@ -310,6 +323,7 @@ class RecallPlanner:
             else:
                 label = "CURRENT"
             agents, docs = provenance.get(cid, ((), ()))
+            pairs = tuple(sorted(support.get(cid, set())))
             claims.append(
                 PacketClaim(
                     claim_id=cid,
@@ -317,8 +331,9 @@ class RecallPlanner:
                     value=None if c.status == "QUARANTINED" else c.value,
                     valid_from=c.valid_from,
                     valid_to=c.valid_to,
-                    agents=agents,
-                    sources=docs,
+                    agents=tuple(sorted(set(agents).union(a for a, _ in pairs))),
+                    sources=tuple(sorted(set(docs).union(s for _, s in pairs))),
+                    support=pairs,
                     ruling=last.get(cid),
                     status=c.status,
                     needs_review=c.needs_review,
