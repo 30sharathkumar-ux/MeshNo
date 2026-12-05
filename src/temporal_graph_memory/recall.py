@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from time import time_ns
 from typing import Literal
@@ -18,6 +19,7 @@ from temporal_graph_memory.temporal import IncompleteHistory, TemporalReader
 _EPOCH = "MATCH (s:SchemaVersion {version:1}) RETURN coalesce(s.write_epoch,0)"
 _SOURCES = """
 MATCH (c:Claim {entity_id:$entity,predicate:$attribute,scope:$scope})
+WHERE c.claim_id IN $ids
 OPTIONAL MATCH (c)-[:ASSERTED_BY]->(a:Agent)
 OPTIONAL MATCH (c)-[:DERIVED_FROM]->(e:Evidence)
 RETURN c.claim_id,collect(DISTINCT a.agent_id),collect(DISTINCT e.source_id)
@@ -29,10 +31,9 @@ RETURN c.claim_id,b.claim_id,e.conflict_id,e.status
 _AUDIT = """
 MATCH (r:Ruling {entity:$entity,attribute:$attribute,scope:$scope})
 WHERE $latest OR r.created_at <= $known
-OPTIONAL MATCH (c:Claim)-[:RULED_BY]->(r)
 OPTIONAL MATCH (r)-[:REVERSES]->(p:Ruling)
 RETURN r.ruling_id,r.action,r.created_at,r.policy_version,r.reasons,r.resolves,
-       p.ruling_id,p.action,p.resolves,collect(DISTINCT c.claim_id) AS ids,r.revision
+       p.ruling_id,p.action,p.resolves,r.result,r.revision
 ORDER BY r.created_at,r.revision,r.ruling_id
 """
 
@@ -96,6 +97,14 @@ class ContextPacket(Record):
     def check_disclosures(self) -> ContextPacket:
         if set(self.contested_ids) != {c.claim_id for c in self.claims if c.label == "CONTESTED"}:
             raise ValueError("Missing or inconsistent CONTESTED claim disclosure")
+        rendered = [
+            line.removeprefix("CONTESTED ").partition(" ")[0]
+            for line in self.text.splitlines()
+            if line.startswith("CONTESTED ")
+        ]
+        expected = sorted(model_text(cid) for cid in self.contested_ids)
+        if sorted(rendered) != expected:
+            raise ValueError("Missing or inconsistent rendered CONTESTED disclosure")
         return self
 
 
@@ -198,7 +207,9 @@ class RecallPlanner:
                 slot, ids=ids, started_by=at if intent.intent in {"NOW", "AS_OF"} else None
             )
             audit = self.store.run(_AUDIT, params).rows
-            sources = self.store.run(_SOURCES, params).rows
+            sources = self.store.run(
+                _SOURCES, {**params, "ids": sorted({c.claim_id for c in history})}
+            ).rows
             if self.store.run(_EPOCH, {}).rows == epoch:
                 break
         else:
@@ -232,7 +243,7 @@ class RecallPlanner:
             parent,
             parent_action,
             parent_resolves,
-            ruling_claim_ids,
+            receipt_json,
             _rev,
         ) in audit:
             summary = Summary(
@@ -243,8 +254,14 @@ class RecallPlanner:
                 reasons=tuple(map(str, reasons)) if isinstance(reasons, list) else (),
             )
             chain.append(summary)
-            if isinstance(ruling_claim_ids, list):
-                last.update({str(cid): summary for cid in ruling_claim_ids})
+            # RULED_BY also links incumbents consulted while rejecting another claim.
+            # Only attribute a ruling to its subject and the claims it actually changed.
+            if isinstance(receipt_json, str):
+                receipt = json.loads(receipt_json)
+                affected = [*receipt["created"], *receipt["updated"]]
+                if receipt.get("claim_id"):
+                    affected.append(receipt["claim_id"])
+                last.update({cid: summary for cid in affected})
             if action == "ASK":
                 states[str(rid)] = "OPEN"
             elif resolves:
@@ -264,9 +281,10 @@ class RecallPlanner:
                 state = current
             if state not in {"OPEN", "KEEP_BOTH"} or a not in visible or b not in visible:
                 continue
-            if whole_history or (
-                max(visible[a].valid_from, visible[b].valid_from) <= at
-                and (visible[a].covers(at) or visible[b].covers(at))
+            if whole_history or all(
+                c.covers(at)
+                and (c.retracted_at is None or known_at is not None and known_at < c.retracted_at)
+                for c in (visible[a], visible[b])
             ):
                 required.update((a, b))
         claims = []

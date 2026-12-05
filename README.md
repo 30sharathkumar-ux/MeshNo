@@ -85,6 +85,24 @@ and leaves its uniquely named demo records in that graph. Override the dates or
 graph with `--effective-date YYYY-MM-DD`, `--reported-date YYYY-MM-DD`, and
 `--graph GRAPH_NAME`.
 
+## Intent-routed recall
+
+`RecallPlanner(store).recall(slot, "What database did we use on 2026-06-01?")`
+returns a `ContextPacket`. Use `packet.claims` for structured inspection and
+`packet.text` for the model-facing rendering. NOW reads the current slot.
+AS_OF reads the effective instant requested. WHY_CHANGED includes the slot's
+rulings oldest first. CONFLICTS reads claims linked by disputes. Pass
+`known_at` in epoch milliseconds to reconstruct what was known at that time.
+Keyword and date rules run first. Supplying an `IntentClassifier` enables
+classification of otherwise unrecognized questions.
+
+The text budget reserves space for the IDs and labels of both sides of every
+relevant dispute. Quarantined values stay hidden. If the labels alone exceed
+`token_budget`, `BudgetTooSmall.required` gives the minimum. The structured
+packet keeps all rows when text is truncated. The default counter uses UTF-8
+bytes as a conservative estimate. Pass a model tokenizer's counting function
+as `count_tokens` for its exact token count.
+
 Configuration is read from environment variables: `APP_ENV`, `LOG_LEVEL`,
 `FALKORDB_HOST`, `FALKORDB_PORT`, and `FALKORDB_GRAPH`. Defaults are suitable
 for local development. Do not put credentials or production secrets in this

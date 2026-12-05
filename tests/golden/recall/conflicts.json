@@ -1,0 +1,83 @@
+{
+  "intent": {
+    "intent": "CONFLICTS",
+    "at": null
+  },
+  "slot": {
+    "entity": "billing",
+    "attribute": "db_engine",
+    "scope": [
+      [
+        "env",
+        "prod"
+      ]
+    ]
+  },
+  "valid_at": 432000000,
+  "known_at": null,
+  "claims": [
+    {
+      "claim_id": "00000000000000000000000000000002",
+      "label": "CONTESTED",
+      "value": "postgres",
+      "valid_from": 172800000,
+      "valid_to": null,
+      "agents": [
+        "postgres-reader"
+      ],
+      "sources": [
+        "postgres-manifest"
+      ],
+      "ruling": {
+        "id": "ruling-796bb929e8b234b28ee0c6a6e3130bcc8743e2126dae1e23b59eb330d461c0f7",
+        "action": "REPLACE",
+        "time": 172800000,
+        "policy": "meshno-2",
+        "reasons": [
+          "A different value has a later explicit effective date.",
+          "Precedence decided by effective_date."
+        ]
+      },
+      "status": "ACTIVE",
+      "needs_review": false,
+      "known_from": 172800000,
+      "known_to": null,
+      "contested_only": false
+    },
+    {
+      "claim_id": "00000000000000000000000000000003",
+      "label": "CONTESTED",
+      "value": null,
+      "valid_from": 172800000,
+      "valid_to": 518400000,
+      "agents": [
+        "mysql-reader"
+      ],
+      "sources": [
+        "mysql-manifest"
+      ],
+      "ruling": {
+        "id": "ruling-58e74174a8bec9bfdeae44f7c07bf46ed9cd70301a567ec345fc6a79da4503d0",
+        "action": "ASK",
+        "time": 259200000,
+        "policy": "meshno-2",
+        "reasons": [
+          "Incompatible single-slot value asserted by document evidence.",
+          "Policy cannot select a unique winner."
+        ]
+      },
+      "status": "QUARANTINED",
+      "needs_review": false,
+      "known_from": 259200000,
+      "known_to": null,
+      "contested_only": false
+    }
+  ],
+  "contested_ids": [
+    "00000000000000000000000000000002",
+    "00000000000000000000000000000003"
+  ],
+  "chain": [],
+  "text": "CONTESTED 00000000000000000000000000000002 postgres [172800000,open) agent=postgres-reader source=postgres-manifest ruling=REPLACE\nCONTESTED 00000000000000000000000000000003 [hidden] [172800000,518400000) agent=mysql-reader source=mysql-manifest ruling=ASK",
+  "truncated": false
+}

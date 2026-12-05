@@ -17,6 +17,8 @@ class Route(Record):
     def require_date(self) -> "Route":
         if self.intent == "AS_OF" and self.at is None:
             raise ValueError("AS_OF needs an effective date")
+        if self.intent == "NOW" and self.at is not None:
+            raise ValueError("NOW uses the current time")
         return self
 
 
@@ -46,7 +48,7 @@ def route(question: str, now: int, classifier: IntentClassifier | None = None) -
         if "yesterday" in q:
             date -= timedelta(days=1)
         at = int(date.timestamp() * 1000)
-    if re.search(r"\b(why|explain|history|timeline)\b", q):
+    if re.search(r"\b(why|explain|history|timeline|what changed)\b", q):
         return Route(intent="WHY_CHANGED", at=at)
     if re.search(r"\b(conflicts?|contradictions?|contested|disputes?|disagreements?)\b", q):
         return Route(intent="CONFLICTS", at=at)
