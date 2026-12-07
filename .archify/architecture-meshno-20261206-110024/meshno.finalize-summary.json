@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "C:\\Users\\30sha\\OneDrive\\Desktop\\spectov hackthon\\.archify\\architecture-meshno-20261206-110024\\candidate.json",
+    "sha256": "e74a1b7dad3a6c27dd9a2f2f95c701d71308e49c905bd50088f8e681016b4395",
+    "bytes": 4123
+  },
+  "artifact": {
+    "path": "C:\\Users\\30sha\\OneDrive\\Desktop\\spectov hackthon\\.archify\\architecture-meshno-20261206-110024\\meshno.html",
+    "sha256": "04d1aec7bff7eabacbb6fe18d970ba47811206a92c4a507e83a2b36d58e6adf6",
+    "bytes": 951078
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "C:\\Users\\30sha\\OneDrive\\Desktop\\spectov hackthon\\.archify\\architecture-meshno-20261206-110024\\meshno.finalize.json",
+    "summaryReceipt": "C:\\Users\\30sha\\OneDrive\\Desktop\\spectov hackthon\\.archify\\architecture-meshno-20261206-110024\\meshno.finalize-summary.json",
+    "browserCheckReceipt": "C:\\Users\\30sha\\OneDrive\\Desktop\\spectov hackthon\\.archify\\architecture-meshno-20261206-110024\\meshno.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.3.4",
+    "availableVersion": "3.3.4",
+    "releaseNotes": null,
+    "checkedAt": "2026-12-05T11:31:50.127Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 12999,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

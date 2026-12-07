@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "workflow",
+  "quality": "showcase",
+  "specification": {
+    "path": "C:\\Users\\30sha\\OneDrive\\Desktop\\spectov hackthon\\.archify\\workflow-meshno-ai-20261206-185044\\candidate.json",
+    "sha256": "a46eb16559105c44f2f329dd3ebb953cca7d13d9900fab05308584fe49aae5f7",
+    "bytes": 3926
+  },
+  "artifact": {
+    "path": "C:\\Users\\30sha\\OneDrive\\Desktop\\spectov hackthon\\.archify\\workflow-meshno-ai-20261206-185044\\meshno-ai-approach.html",
+    "sha256": "51e76b9c080240dc94dfbd578a04ac63bcddf23ff2ec68ea17a951cb0c14e885",
+    "bytes": 939893
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "C:\\Users\\30sha\\OneDrive\\Desktop\\spectov hackthon\\.archify\\workflow-meshno-ai-20261206-185044\\review-2\\meshno-ai-approach.finalize.json",
+    "summaryReceipt": "C:\\Users\\30sha\\OneDrive\\Desktop\\spectov hackthon\\.archify\\workflow-meshno-ai-20261206-185044\\review-2\\meshno-ai-approach.finalize-summary.json",
+    "browserCheckReceipt": "C:\\Users\\30sha\\OneDrive\\Desktop\\spectov hackthon\\.archify\\workflow-meshno-ai-20261206-185044\\review-2\\meshno-ai-approach.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.3.4",
+    "availableVersion": "3.3.4",
+    "releaseNotes": null,
+    "checkedAt": "2026-12-05T11:31:50.127Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 6483,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

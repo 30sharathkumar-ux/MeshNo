@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "browser-check",
+  "evidenceKind": "automated-browser",
+  "status": "fail",
+  "visualReview": "not-requested",
+  "provenance": "current",
+  "deliveryReceiptId": "81d43e87-4edb-4441-8ea5-dfbdb37872bb",
+  "artifact": {
+    "path": "C:\\Users\\30sha\\OneDrive\\Desktop\\spectov hackthon\\.archify\\workflow-meshno-ai-20261206-185044\\meshno-ai-approach.html",
+    "sha256": "51e76b9c080240dc94dfbd578a04ac63bcddf23ff2ec68ea17a951cb0c14e885",
+    "bytes": 939893
+  },
+  "state": {
+    "detail": "read",
+    "motion": "still"
+  },
+  "chrome": {
+    "status": "available",
+    "executable": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+  },
+  "diagnostics": [
+    {
+      "code": "viewer/temp-cleanup-incomplete",
+      "severity": "error",
+      "message": "Browser cleanup could not safely finish; inspect the reported retained path.",
+      "subject": {
+        "artifact": "C:\\Users\\30sha\\OneDrive\\Desktop\\spectov hackthon\\.archify\\workflow-meshno-ai-20261206-185044\\meshno-ai-approach.html"
+      },
+      "evidence": {
+        "reason": "Chrome did not exit; retained temporary profile \"C:\\Users\\30sha\\AppData\\Local\\Temp\\archify-visual-check-profile-CWxlCJ\".",
+        "retainedDirectory": "C:\\Users\\30sha\\AppData\\Local\\Temp\\archify-visual-check-profile-CWxlCJ"
+      },
+      "supportedFixes": [
+        "resolve the reported process or filesystem failure; verify directory ownership before manual cleanup"
+      ]
+    }
+  ],
+  "containment": {
+    "status": "fail",
+    "policy": "fit-or-reader-declared-readable-vertical-scroll",
+    "viewports": []
+  },
+  "themeStates": {
+    "status": "fail",
+    "viewports": []
+  },
+  "readability": {
+    "status": "fail",
+    "minimumProjectedNodeTextPx": 6,
+    "viewports": []
+  },
+  "viewerChrome": {
+    "status": "fail",
+    "viewports": []
+  },
+  "captures": {
+    "status": "not-requested",
+    "screenshots": [],
+    "contactSheet": null
+  },
+  "sidecars": {
+    "receipt": "meshno-ai-approach.browser-check.json",
+    "files": []
+  },
+  "error": "Chrome did not exit; retained temporary profile \"C:\\Users\\30sha\\AppData\\Local\\Temp\\archify-visual-check-profile-CWxlCJ\"."
+}

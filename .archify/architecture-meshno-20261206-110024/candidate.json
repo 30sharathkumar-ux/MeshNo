@@ -1,0 +1,289 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Meshno technical architecture",
+    "locale": "en",
+    "output": ".archify/architecture-meshno-20261206-110024/meshno.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/30sharathkumar-ux/MeshNo.git",
+      "revision": "06b5f468931e664fc5f94fabe4352874b2ea6f47"
+    }
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "agent",
+      "type": "frontend",
+      "label": "Codex",
+      "sublabel": "Chat user and AI host",
+      "sources": [
+        {
+          "path": "README.md",
+          "line": 11
+        }
+      ],
+      "explanation": "In the verified demo, Codex selects a tool and explains the returned evidence. It launches Meshno as a local subprocess."
+    },
+    {
+      "id": "mcp",
+      "type": "backend",
+      "label": "MCP server",
+      "sublabel": "10 tools over stdio",
+      "sources": [
+        {
+          "path": "src/temporal_graph_memory/mcp_server.py",
+          "line": 135
+        }
+      ],
+      "explanation": "Validates tool inputs and returns structured results, including receipts, histories, conflicts and cascade reports."
+    },
+    {
+      "id": "ui",
+      "type": "frontend",
+      "label": "Review dashboard",
+      "sublabel": "Reviewer · React / Vite 5173",
+      "sources": [
+        {
+          "path": "dashboard/main.tsx",
+          "line": 125
+        }
+      ],
+      "explanation": "Polls timelines, the decision feed, conflicts and quarantine. Operators can inspect both sides of an Atlas dispute."
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "FastAPI",
+      "sublabel": "HTTP · port 8001",
+      "sources": [
+        {
+          "path": "src/temporal_graph_memory/api.py",
+          "line": 134
+        }
+      ],
+      "explanation": "Accepts dashboard and API client requests. X-API-Key is required when MESHNO_API_KEY is set. Swagger exposes the REST contract."
+    },
+    {
+      "id": "read",
+      "type": "backend",
+      "label": "Temporal recall",
+      "sublabel": "Intent router and reader",
+      "sources": [
+        {
+          "path": "src/temporal_graph_memory/recall.py",
+          "line": 175
+        }
+      ],
+      "explanation": "Routes NOW, AS_OF, WHY_CHANGED and CONFLICTS. History reads use the temporal reader. Model-facing packets carry source IDs and labels, hide quarantined values and reserve budget for dispute disclosure."
+    },
+    {
+      "id": "writer",
+      "type": "backend",
+      "label": "Claim writer",
+      "sublabel": "Ingest, review and undo",
+      "sources": [
+        {
+          "path": "src/temporal_graph_memory/writes.py",
+          "line": 150
+        }
+      ],
+      "explanation": "Normalizes a slot, checks receipts, reads candidates and applies rulings. Revision checks protect commits. Identical retries recover their receipt."
+    },
+    {
+      "id": "policy",
+      "type": "backend",
+      "label": "Admission and policy",
+      "sublabel": "Trust and precedence",
+      "sources": [
+        {
+          "path": "src/temporal_graph_memory/decision_engine.py",
+          "line": 230
+        }
+      ],
+      "explanation": "Applies trust caps, registered comparators and scope rules. Returns a decision and interval edits. An optional judge can advise on ambiguity and is disabled by default."
+    },
+    {
+      "id": "cascade",
+      "type": "backend",
+      "label": "Dependency cascade",
+      "sublabel": "Bounded impact planning",
+      "sources": [
+        {
+          "path": "src/temporal_graph_memory/cascade.py",
+          "line": 70
+        }
+      ],
+      "explanation": "Follows weighted dependencies and checks for independent support. Returns affected claims and truncation status to the writer."
+    },
+    {
+      "id": "audit",
+      "type": "backend",
+      "label": "Audit queries",
+      "sublabel": "Operator views",
+      "sources": [
+        {
+          "path": "src/temporal_graph_memory/dashboard.py",
+          "line": 103
+        }
+      ],
+      "explanation": "Reads raw alternatives, ruling feeds and stored cascade reports for inspection by a reviewer."
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "label": "FalkorDB",
+      "sublabel": "Docker · loopback 6379",
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 2
+        }
+      ],
+      "explanation": "Shared graph memory stores claims, evidence, agents, predicates, rulings and weighted dependencies. Open the claim graph to explore relationships.",
+      "href": "claim-graph.html"
+    }
+  ],
+  "connections": [
+    {
+      "id": "agent-mcp",
+      "from": "agent",
+      "to": "mcp",
+      "label": "Launch / stdio",
+      "variant": "emphasis"
+    },
+    {
+      "id": "mcp-read",
+      "from": "mcp",
+      "to": "read",
+      "label": "Recall / history",
+      "variant": "emphasis"
+    },
+    {
+      "id": "read-db",
+      "from": "read",
+      "to": "db",
+      "label": "Read revisions",
+      "variant": "emphasis"
+    },
+    {
+      "id": "ui-api",
+      "from": "ui",
+      "to": "api",
+      "label": "JSON via proxy"
+    },
+    {
+      "id": "api-read",
+      "from": "api",
+      "to": "read",
+      "label": "Read history"
+    },
+    {
+      "id": "api-audit",
+      "from": "api",
+      "to": "audit",
+      "label": "Inspect"
+    },
+    {
+      "id": "audit-db",
+      "from": "audit",
+      "to": "db",
+      "label": "Read audit"
+    },
+    {
+      "id": "mcp-writer",
+      "from": "mcp",
+      "to": "writer",
+      "label": "Remember / review"
+    },
+    {
+      "id": "api-writer",
+      "from": "api",
+      "to": "writer",
+      "label": "Ingest / review"
+    },
+    {
+      "id": "writer-policy",
+      "from": "writer",
+      "to": "policy",
+      "label": "Classify"
+    },
+    {
+      "id": "policy-writer",
+      "from": "policy",
+      "to": "writer",
+      "label": "Ruling"
+    },
+    {
+      "id": "writer-cascade",
+      "from": "writer",
+      "to": "cascade",
+      "label": "Plan impact"
+    },
+    {
+      "id": "cascade-writer",
+      "from": "cascade",
+      "to": "writer",
+      "label": "Report"
+    },
+    {
+      "id": "writer-db",
+      "from": "writer",
+      "to": "db",
+      "label": "Guarded commit"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Process boundaries",
+      "items": [
+        "Codex launches the MCP process. Vite proxies browser requests to a separate FastAPI process.",
+        "Each process connects to the graph, applies migrations, initializes missing predicates and constructs its own writer and recall planner."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Claim ingestion",
+      "items": [
+        "Entity, attribute and scope identify the slot. Predicate definitions supply type, cardinality and comparison rules.",
+        "The policy selects COEXIST, NOOP, MODIFY, REPLACE, ASK or QUARANTINE. The writer commits the ruling, provenance, interval edits and applicable cascade changes together."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "When sources disagree",
+      "items": [
+        "For Atlas, service-catalog reports Postgres and deployment-report reports SQLite for the same date. ASK retains both sources.",
+        "Agent recall hides the quarantined challenger value. The reviewer sees both values and can keep either or both. Eligible decisions support undo."
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Time and dependencies",
+      "items": [
+        "Valid time identifies when a fact applied. Recorded time reconstructs what was known by a cutoff.",
+        "Lost support can trigger NEEDS_RECOMPUTE, UNCERTAIN or STALE. The stored report identifies affected claims and any traversal cutoff."
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "Configuration and deployment",
+      "items": [
+        "predicates.yaml defines domain rules, rulings.yaml controls decisions and cascades, and trust.yaml governs admission.",
+        "The demo runs one FalkorDB node. Backup, failover and production replication are outside this deployment."
+      ]
+    },
+    {
+      "dot": "orange",
+      "title": "Evaluation and CI",
+      "items": [
+        "Offline fixtures exercise migrations, late history, conflicts, provenance and dependencies across real-store, in-memory and baseline adapters. The working tree also adds an effective-time baseline.",
+        "CI runs lint, typing, tests and evaluation against FalkorDB, then builds the dashboard. A separate benchmark measures write, recall and cascade-planning time."
+      ]
+    }
+  ]
+}

@@ -41,3 +41,28 @@ def test_corroborating_provenance_at_recorded_cutoff(real):
     finally:
         if real:
             memory.close()
+
+
+def test_effective_time_preserves_late_history():
+    from evaluation.adapters import EffectiveTime
+
+    case = next(c for c in CASES if c.name == "late-history")
+    assert all(check.passed for check in run_case(case, EffectiveTime()))
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_effective_time_ties_and_corroborating_sources(reverse):
+    from evaluation.adapters import EffectiveTime
+    from evaluation.scenarios import PY, Write
+
+    rows = [
+        Write("a", PY, "3.10", 10, 12, "manifest"),
+        Write("b", PY, "3.11", 10, 12, "catalog"),
+        Write("c", PY, "3.11", 10, 14, "inventory"),
+    ]
+    memory = EffectiveTime()
+    for row in reversed(rows) if reverse else rows:
+        memory.ingest(row)
+    assert memory.observe("current", PY, 10, 12) == ("3.11",)
+    assert memory.observe("provenance", PY, 10, 12) == ("ops/catalog",)
+    assert memory.observe("provenance", PY, 10, 14) == ("ops/catalog", "ops/inventory")

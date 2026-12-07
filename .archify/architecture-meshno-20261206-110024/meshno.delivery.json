@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "81c258c3-d21d-47ee-97f6-826a6fa5f92b",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "C:\\Users\\30sha\\OneDrive\\Desktop\\spectov hackthon\\.archify\\architecture-meshno-20261206-110024\\candidate.json",
+  "output": "C:\\Users\\30sha\\OneDrive\\Desktop\\spectov hackthon\\.archify\\architecture-meshno-20261206-110024\\meshno.html",
+  "specification": {
+    "sha256": "78523ea3c4e4e4d5087484718011b050f7d2e6ca295e43625e5f9469f69b3e5c",
+    "bytes": 8655
+  },
+  "artifact": {
+    "sha256": "9947ef05ca6ddfc52940caa1d062d935d25d392a6ba55714a7407f39e9f7b52a",
+    "bytes": 964515
+  }
+}

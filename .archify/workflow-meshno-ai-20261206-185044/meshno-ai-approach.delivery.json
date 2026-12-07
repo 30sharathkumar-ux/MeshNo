@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "bf594552-a575-4b2d-8cc5-60ef3bbb9d5d",
+  "status": "current",
+  "command": "deliver",
+  "type": "workflow",
+  "input": "C:\\Users\\30sha\\OneDrive\\Desktop\\spectov hackthon\\.archify\\workflow-meshno-ai-20261206-185044\\candidate.json",
+  "output": "C:\\Users\\30sha\\OneDrive\\Desktop\\spectov hackthon\\.archify\\workflow-meshno-ai-20261206-185044\\meshno-ai-approach.html",
+  "specification": {
+    "sha256": "a46eb16559105c44f2f329dd3ebb953cca7d13d9900fab05308584fe49aae5f7",
+    "bytes": 3926
+  },
+  "artifact": {
+    "sha256": "51e76b9c080240dc94dfbd578a04ac63bcddf23ff2ec68ea17a951cb0c14e885",
+    "bytes": 939893
+  }
+}

@@ -5,7 +5,7 @@ import json
 from collections.abc import Callable
 from pathlib import Path
 
-from .adapters import LatestWins, RulesLite, TemporalMemory
+from .adapters import EffectiveTime, LatestWins, RulesLite, TemporalMemory
 from .runner import evaluate
 from .scenarios import CASES, METRICS, MemoryAdapter
 from .store import StoreMemory
@@ -20,6 +20,7 @@ def main() -> int:
     systems: dict[str, Callable[[], MemoryAdapter]] = {
         "Temporal (in-memory)": TemporalMemory,
         "Temporal (FalkorDB)": StoreMemory,
+        "Append + effective time": EffectiveTime,
         "Rules-lite": RulesLite,
         "Naive overwrite": lambda: LatestWins(append=False),
         "Append latest-wins": lambda: LatestWins(append=True),

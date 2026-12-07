@@ -1,0 +1,169 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Meshno AI approach",
+    "locale": "en",
+    "output": ".archify/workflow-meshno-ai-20261206-185044/meshno-ai-approach.html",
+    "quality_profile": "showcase"
+  },
+  "lanes": [
+    {
+      "id": "recall",
+      "label": "From project question to sourced answer"
+    }
+  ],
+  "mainPath": [
+    "user",
+    "codex",
+    "mcp",
+    "intent",
+    "planner",
+    "store",
+    "packet",
+    "answer"
+  ],
+  "nodes": [
+    {
+      "id": "user",
+      "type": "external",
+      "label": "Project user",
+      "sublabel": "Asks about a project fact",
+      "lane": "recall",
+      "col": 0
+    },
+    {
+      "id": "codex",
+      "type": "frontend",
+      "label": "Codex",
+      "sublabel": "Interprets the question",
+      "lane": "recall",
+      "col": 0
+    },
+    {
+      "id": "mcp",
+      "type": "backend",
+      "label": "Meshno MCP server",
+      "sublabel": "Receives structured tool call",
+      "lane": "recall",
+      "col": 0
+    },
+    {
+      "id": "intent",
+      "type": "backend",
+      "label": "Recall intent router",
+      "sublabel": "Current, historical or disputed",
+      "lane": "recall",
+      "col": 0
+    },
+    {
+      "id": "planner",
+      "type": "backend",
+      "label": "Recall planner",
+      "sublabel": "Selects scope and time",
+      "lane": "recall",
+      "col": 0
+    },
+    {
+      "id": "store",
+      "type": "database",
+      "label": "FalkorDB",
+      "sublabel": "Returns claims and sources",
+      "lane": "recall",
+      "col": 0
+    },
+    {
+      "id": "packet",
+      "type": "backend",
+      "label": "Recall response",
+      "sublabel": "Includes labels and evidence",
+      "lane": "recall",
+      "col": 0
+    },
+    {
+      "id": "answer",
+      "type": "frontend",
+      "label": "Codex answer",
+      "sublabel": "Cites sources and flags disputes",
+      "lane": "recall",
+      "col": 0
+    }
+  ],
+  "edges": [
+    {
+      "id": "user-codex",
+      "from": "user",
+      "to": "codex",
+      "variant": "emphasis",
+      "label": "Question"
+    },
+    {
+      "id": "codex-mcp",
+      "from": "codex",
+      "to": "mcp",
+      "variant": "emphasis",
+      "label": "MCP over stdio"
+    },
+    {
+      "id": "mcp-intent",
+      "from": "mcp",
+      "to": "intent",
+      "variant": "emphasis",
+      "label": "Recall request"
+    },
+    {
+      "id": "intent-planner",
+      "from": "intent",
+      "to": "planner",
+      "variant": "emphasis",
+      "label": "Select intent"
+    },
+    {
+      "id": "planner-store",
+      "from": "planner",
+      "to": "store",
+      "variant": "emphasis",
+      "label": "Read graph"
+    },
+    {
+      "id": "store-packet",
+      "from": "store",
+      "to": "packet",
+      "variant": "emphasis",
+      "label": "Claims and sources"
+    },
+    {
+      "id": "packet-answer",
+      "from": "packet",
+      "to": "answer",
+      "variant": "emphasis",
+      "label": "Tool result"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "AI approach",
+      "items": [
+        "Generative AI uses MCP tool calling to retrieve structured facts from a temporal graph.",
+        "Codex identifies the project and attribute, selects the tool and writes the answer."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Meshno memory and review",
+      "items": [
+        "Meshno applies deterministic rules to claims and preserves source IDs, effective dates and unresolved disputes.",
+        "Reviewers use a separate dashboard to inspect both claims. Agent recall can flag a dispute while keeping the quarantined value hidden."
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "Runtime boundaries",
+      "items": [
+        "Codex uses an external OpenAI model service. Meshno runs locally over stdio and reads the local FalkorDB graph.",
+        "The exact OpenAI model ID used in the demo is unconfirmed."
+      ]
+    }
+  ]
+}

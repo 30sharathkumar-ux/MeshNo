@@ -1,0 +1,2213 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>Meshno — 3D Knowledge Galaxy</title>
+
+    <style>
+      :root {
+        --bg-space: #040814;
+        --glass-bg: rgba(10, 16, 30, 0.74);
+        --glass-bg-strong: rgba(13, 20, 38, 0.9);
+        --glass-border: rgba(148, 163, 184, 0.16);
+        --glass-border-hover: rgba(148, 163, 184, 0.34);
+        --text-primary: #eef4ff;
+        --text-secondary: #9bb0cc;
+        --text-muted: #788da8;
+        --accent: #47d4e8;
+        --focus-ring: #47d4e8;
+        --radius: 12px;
+        --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+        --font-mono: "JetBrains Mono", "IBM Plex Mono", Consolas, monospace;
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background-color: var(--bg-space);
+        color: var(--text-primary);
+        font-family: var(--font-sans);
+        -webkit-font-smoothing: antialiased;
+      }
+
+      #canvas-container {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        cursor: grab;
+      }
+
+      #canvas-container:active {
+        cursor: grabbing;
+      }
+
+      #canvas-container.is-hovering {
+        cursor: pointer;
+      }
+
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
+
+      .glass-panel {
+        background: var(--glass-bg);
+        border: 1px solid var(--glass-border);
+        border-radius: var(--radius);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+        box-shadow:
+          0 12px 32px rgba(2, 6, 18, 0.55),
+          inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      }
+
+      /* Top-left brand, counts, and search panel */
+      .hud-top-left {
+        position: fixed;
+        top: 18px;
+        left: 18px;
+        z-index: 20;
+        width: min(320px, calc(100vw - 36px));
+        padding: 14px 15px;
+        display: flex;
+        flex-direction: column;
+        gap: 11px;
+      }
+
+      .brand-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+
+      .brand-title {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+
+      .brand-mark {
+        width: 24px;
+        height: 24px;
+        border-radius: 7px;
+        display: grid;
+        place-items: center;
+        background: radial-gradient(circle at 35% 35%, rgba(71, 212, 232, 0.28), rgba(156, 120, 242, 0.16));
+        border: 1px solid rgba(71, 212, 232, 0.38);
+        color: var(--accent);
+        flex-shrink: 0;
+      }
+
+      .brand-title h1 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        color: var(--text-primary);
+      }
+
+      .counts-pill {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--text-secondary);
+        padding: 3px 8px;
+        border-radius: 999px;
+        background: rgba(148, 163, 184, 0.08);
+        border: 1px solid rgba(148, 163, 184, 0.14);
+        white-space: nowrap;
+      }
+
+      .search-wrap {
+        position: relative;
+      }
+
+      .search-input-box {
+        position: relative;
+        display: flex;
+        align-items: center;
+      }
+
+      .search-icon {
+        position: absolute;
+        left: 11px;
+        color: var(--text-muted);
+        pointer-events: none;
+      }
+
+      #node-search {
+        width: 100%;
+        padding: 8px 11px 8px 33px;
+        border-radius: 8px;
+        border: 1px solid var(--glass-border);
+        background: rgba(6, 11, 22, 0.72);
+        color: var(--text-primary);
+        font-family: var(--font-sans);
+        font-size: 13px;
+        transition: border-color 0.15s ease, background-color 0.15s ease;
+      }
+
+      #node-search::placeholder {
+        color: var(--text-muted);
+      }
+
+      #node-search:hover {
+        border-color: var(--glass-border-hover);
+      }
+
+      #node-search:focus-visible,
+      button:focus-visible,
+      input[type="range"]:focus-visible {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .search-results {
+        position: absolute;
+        top: calc(100% + 6px);
+        left: 0;
+        right: 0;
+        margin: 0;
+        padding: 5px;
+        list-style: none;
+        max-height: 248px;
+        overflow-y: auto;
+        background: var(--glass-bg-strong);
+        border: 1px solid var(--glass-border-hover);
+        border-radius: 10px;
+        box-shadow: 0 18px 36px rgba(2, 6, 18, 0.75);
+        z-index: 30;
+      }
+
+      .search-results[hidden] {
+        display: none;
+      }
+
+      .search-option {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 9px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--text-primary);
+        font-family: var(--font-sans);
+        font-size: 12.5px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .search-option:hover,
+      .search-option[aria-selected="true"] {
+        background: rgba(71, 212, 232, 0.14);
+      }
+
+      .search-option-label {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .search-option-meta {
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        color: var(--text-secondary);
+        flex-shrink: 0;
+      }
+
+      .search-empty {
+        padding: 8px 10px;
+        font-size: 12px;
+        color: var(--text-secondary);
+      }
+
+      .focus-banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 8px 10px;
+        border-radius: 8px;
+        background: rgba(71, 212, 232, 0.08);
+        border: 1px solid rgba(71, 212, 232, 0.24);
+        font-size: 12px;
+      }
+
+      .focus-banner[hidden] {
+        display: none;
+      }
+
+      .focus-info {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        min-width: 0;
+      }
+
+      .focus-text {
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+      }
+
+      .focus-text strong {
+        font-size: 12px;
+        color: var(--text-primary);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .focus-text span {
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        color: var(--text-secondary);
+      }
+
+      .ghost-btn {
+        border: 1px solid var(--glass-border);
+        background: rgba(148, 163, 184, 0.08);
+        color: var(--text-primary);
+        font-family: var(--font-sans);
+        font-size: 11.5px;
+        font-weight: 500;
+        padding: 4px 9px;
+        border-radius: 6px;
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: background-color 0.15s ease, border-color 0.15s ease;
+      }
+
+      .ghost-btn:hover {
+        background: rgba(148, 163, 184, 0.18);
+        border-color: var(--glass-border-hover);
+      }
+
+      /* Bottom-left group legend */
+      .hud-bottom-left {
+        position: fixed;
+        left: 18px;
+        bottom: 18px;
+        z-index: 20;
+        padding: 11px 13px;
+        min-width: 175px;
+      }
+
+      .panel-eyebrow {
+        margin: 0 0 8px;
+        font-family: var(--font-mono);
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--text-muted);
+      }
+
+      .legend-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .legend-btn {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 4px 6px;
+        border: 1px solid transparent;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--text-primary);
+        font-family: var(--font-sans);
+        font-size: 12px;
+        cursor: pointer;
+        text-align: left;
+        transition: background-color 0.15s ease, border-color 0.15s ease;
+      }
+
+      .legend-btn:hover {
+        background: rgba(148, 163, 184, 0.1);
+      }
+
+      .legend-btn[aria-pressed="true"] {
+        background: rgba(148, 163, 184, 0.16);
+        border-color: var(--glass-border-hover);
+      }
+
+      .swatch-dot {
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        flex-shrink: 0;
+      }
+
+      .legend-name {
+        flex: 1;
+      }
+
+      .legend-count {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--text-secondary);
+      }
+
+      /* Bottom-right bloom & controls panel */
+      .hud-bottom-right {
+        position: fixed;
+        right: 18px;
+        bottom: 18px;
+        z-index: 20;
+        padding: 11px 14px;
+        width: 232px;
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+      }
+
+      .slider-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+
+      .slider-row label {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--text-secondary);
+      }
+
+      .slider-row output {
+        font-family: var(--font-mono);
+        font-size: 11.5px;
+        color: var(--text-primary);
+      }
+
+      input[type="range"] {
+        width: 100%;
+        height: 5px;
+        appearance: none;
+        background: rgba(148, 163, 184, 0.24);
+        border-radius: 999px;
+        cursor: pointer;
+      }
+
+      input[type="range"]::-webkit-slider-thumb {
+        appearance: none;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: var(--accent);
+        border: 2px solid #081020;
+        box-shadow: 0 0 10px rgba(71, 212, 232, 0.75);
+      }
+
+      input[type="range"]::-moz-range-thumb {
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: var(--accent);
+        border: 2px solid #081020;
+        box-shadow: 0 0 10px rgba(71, 212, 232, 0.75);
+      }
+
+      .controls-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding-top: 4px;
+        border-top: 1px solid rgba(148, 163, 184, 0.12);
+      }
+
+      .hint-text {
+        font-size: 11px;
+        color: var(--text-secondary);
+      }
+
+      /* Hover tooltip */
+      #node-tooltip {
+        position: fixed;
+        top: 0;
+        left: 0;
+        z-index: 40;
+        pointer-events: none;
+        padding: 9px 12px;
+        min-width: 160px;
+        max-width: 260px;
+        border-radius: 10px;
+        background: var(--glass-bg-strong);
+        border: 1px solid var(--glass-border-hover);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        box-shadow: 0 12px 28px rgba(2, 6, 18, 0.7);
+        opacity: 0;
+        transition: opacity 0.1s ease;
+        will-change: transform, opacity;
+      }
+
+      #node-tooltip.visible {
+        opacity: 1;
+      }
+
+      .tooltip-header {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        margin-bottom: 4px;
+      }
+
+      #tooltip-label {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text-primary);
+        overflow-wrap: anywhere;
+      }
+
+      .tooltip-meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--text-secondary);
+      }
+
+      #error-banner {
+        position: fixed;
+        inset: 0;
+        z-index: 50;
+        display: none;
+        place-items: center;
+        padding: 24px;
+        background: rgba(4, 8, 20, 0.94);
+        text-align: center;
+      }
+
+      #error-banner.visible {
+        display: grid;
+      }
+
+      .error-card {
+        max-width: 460px;
+        padding: 22px 24px;
+      }
+
+      .error-card h2 {
+        margin: 0 0 8px;
+        font-size: 17px;
+      }
+
+      .error-card p {
+        margin: 0;
+        font-size: 13px;
+        line-height: 1.55;
+        color: var(--text-secondary);
+      }
+
+      @media (max-width: 640px) {
+        .hud-top-left {
+          top: 12px;
+          left: 12px;
+          width: calc(100vw - 24px);
+          padding: 11px 12px;
+        }
+
+        .hud-bottom-left {
+          left: 12px;
+          bottom: 12px;
+          padding: 9px 10px;
+          min-width: 145px;
+        }
+
+        .hud-bottom-right {
+          right: 12px;
+          bottom: 12px;
+          width: 170px;
+          padding: 9px 11px;
+        }
+
+        .hint-text {
+          display: none;
+        }
+      }
+    </style>
+
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+          "d3-force-3d": "https://cdn.jsdelivr.net/npm/d3-force-3d@3.0.5/+esm"
+        }
+      }
+    </script>
+  </head>
+
+  <body>
+    <div id="canvas-container" aria-label="Meshno 3D knowledge galaxy visualization"></div>
+
+    <aside class="hud-top-left glass-panel" aria-label="Meshno graph explorer controls">
+      <div class="brand-row">
+        <div class="brand-title">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+              <circle cx="8" cy="8" r="2.2" fill="currentColor" />
+              <circle cx="3" cy="4" r="1.3" fill="currentColor" opacity="0.85" />
+              <circle cx="13" cy="4.5" r="1.3" fill="currentColor" opacity="0.85" />
+              <circle cx="12.5" cy="12.5" r="1.3" fill="currentColor" opacity="0.85" />
+              <circle cx="3.5" cy="12" r="1.3" fill="currentColor" opacity="0.85" />
+              <path
+                d="M4 4.7L6.5 6.8M12 5.2L9.5 6.9M11.6 11.7L9.4 9.3M4.4 11.3L6.6 9.3"
+                stroke="currentColor"
+                stroke-width="1.15"
+                stroke-linecap="round"
+              />
+            </svg>
+          </span>
+          <h1>Meshno</h1>
+        </div>
+        <span id="graph-counts" class="counts-pill" role="status" aria-live="polite">
+          0 nodes · 0 links
+        </span>
+      </div>
+
+      <div class="search-wrap" role="search">
+        <label for="node-search" class="sr-only">Find node by label</label>
+        <div class="search-input-box">
+          <svg
+            class="search-icon"
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="11" cy="11" r="8" />
+            <path d="m21 21-4.3-4.3" />
+          </svg>
+          <input
+            id="node-search"
+            type="search"
+            placeholder="Search nodes by label..."
+            autocomplete="off"
+            spellcheck="false"
+            aria-controls="search-results"
+            aria-expanded="false"
+            aria-autocomplete="list"
+          />
+        </div>
+        <ul id="search-results" class="search-results" role="listbox" aria-label="Matching nodes" hidden></ul>
+      </div>
+
+      <div id="focus-banner" class="focus-banner" hidden>
+        <div class="focus-info">
+          <span id="focus-dot" class="swatch-dot" aria-hidden="true"></span>
+          <div class="focus-text">
+            <strong id="focus-label"></strong>
+            <span id="focus-meta"></span>
+          </div>
+        </div>
+        <button id="clear-focus" type="button" class="ghost-btn">Clear</button>
+      </div>
+    </aside>
+
+    <aside class="hud-bottom-left glass-panel" aria-label="Node group legend">
+      <p class="panel-eyebrow">Clusters</p>
+      <ul id="legend-list" class="legend-list"></ul>
+    </aside>
+
+    <aside class="hud-bottom-right glass-panel" aria-label="Bloom and view controls">
+      <div class="slider-row">
+        <label for="bloom-strength">Bloom</label>
+        <output id="bloom-value" for="bloom-strength">1.20</output>
+      </div>
+      <input
+        id="bloom-strength"
+        type="range"
+        min="0"
+        max="2.8"
+        step="0.05"
+        value="1.2"
+        aria-label="Bloom glow strength"
+      />
+      <div class="controls-footer">
+        <span class="hint-text">Click star · Esc reset</span>
+        <button id="reset-view" type="button" class="ghost-btn">Reset view</button>
+      </div>
+    </aside>
+
+    <div id="node-tooltip" role="tooltip" aria-hidden="true">
+      <div class="tooltip-header">
+        <span id="tooltip-dot" class="swatch-dot" aria-hidden="true"></span>
+        <span id="tooltip-label"></span>
+      </div>
+      <div class="tooltip-meta">
+        <span id="tooltip-group"></span>
+        <span id="tooltip-degree"></span>
+      </div>
+    </div>
+
+    <div id="sr-status" class="sr-only" aria-live="polite"></div>
+
+    <div id="error-banner" role="alert">
+      <div class="error-card glass-panel">
+        <h2>Unable to start 3D galaxy view</h2>
+        <p id="error-message">
+          WebGL2 or CDN module imports failed to initialize. Verify WebGL support and internet access to jsDelivr.
+        </p>
+      </div>
+    </div>
+
+    <script type="module">
+      import * as THREE from 'three';
+      import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+      import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+      import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+      import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+      import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+      import { forceSimulation, forceLink, forceManyBody, forceCenter } from 'd3-force-3d';
+
+      // ==================== DATA ====================
+
+      /**
+       * Single place to customize field names when replacing DATA with real Meshno exports.
+       */
+      const DATA_FIELDS = {
+        nodeId: 'id',
+        nodeLabel: 'label',
+        nodeGroup: 'group',
+        nodeWeight: 'weight',
+        linkSource: 'source',
+        linkTarget: 'target',
+        linkStrength: 'strength',
+      };
+
+      /**
+       * Curated cluster colors matching Meshno's core knowledge graph node types,
+       * plus fallback palette for arbitrary custom groups.
+       */
+      const GROUP_COLORS = {
+        Entity: '#47d4e8',
+        Claim: '#90d853',
+        Evidence: '#f3a952',
+        Agent: '#9c78f2',
+        Ruling: '#ef6c82',
+      };
+
+      const GROUP_PALETTE = [
+        '#47d4e8',
+        '#90d853',
+        '#f3a952',
+        '#9c78f2',
+        '#ef6c82',
+        '#5eead4',
+        '#60a5fa',
+        '#f472b6',
+      ];
+
+      /**
+       * Replace this constant with your real Meshno export:
+       * const DATA = { nodes: [{ id, label, group, weight }], links: [{ source, target, strength }] };
+       */
+      const DATA = (() => {
+        const mulberry32 = (seed) => {
+          let state = seed >>> 0;
+          return () => {
+            state = (state + 0x6d2b79f5) >>> 0;
+            let t = Math.imul(state ^ (state >>> 15), 1 | state);
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+          };
+        };
+
+        const rng = mulberry32(20261206);
+
+        const clusterSpecs = [
+          {
+            group: 'Entity',
+            hubs: ['atlas-prod', 'billing-core'],
+            stems: [
+              'auth-gateway', 'ingest-bus', 'search-index', 'cache-tier', 'policy-router',
+              'session-mesh', 'graph-shard', 'queue-relay', 'vault-proxy', 'metrics-hub',
+              'trace-sink', 'worker-pool', 'edge-ingress', 'audit-ledger', 'scheduler-v2',
+              'catalog-svc', 'canary-node', 'replica-eu', 'replica-us', 'snapshot-store',
+            ],
+          },
+          {
+            group: 'Claim',
+            hubs: ['python_version · 3.12', 'db_engine · postgres'],
+            stems: [
+              'deploy_region · eu-west-1', 'owner · Build team', 'on_call · Platform',
+              'replica_range · 2..8', 'tls_mode · strict', 'runtime_abi · cp312',
+              'failover_rpo · 15s', 'retention_days · 90', 'pool_limit · 256',
+              'cache_ttl · 300s', 'shard_key · tenant', 'auth_scope · read-write',
+              'budget_cap · 4096tok', 'trust_floor · 0.55', 'cascade_depth · 8',
+              'ingest_rate · 10k/s', 'schema_rev · v3', 'slot_card · single',
+              'sync_mode · quorum', 'backup_window · 02:00Z',
+            ],
+          },
+          {
+            group: 'Evidence',
+            hubs: ['release-manifest', 'platform-runbook'],
+            stems: [
+              'deployment-report', 'service-catalog', 'migration-log', 'telemetry-audit',
+              'incident-postmortem', 'sbom-attestation', 'terraform-plan', 'canary-trace',
+              'slo-report', 'schema-diff', 'security-scan', 'uptime-probe',
+              'oncall-handover', 'config-snapshot', 'load-benchmark', 'dependency-lock',
+              'cert-inventory', 'dr-drill-record', 'audit-export', 'change-ticket',
+            ],
+          },
+          {
+            group: 'Agent',
+            hubs: ['release-observer', 'schema-guard'],
+            stems: [
+              'drift-watcher', 'canary-probe', 'ci-verifier', 'policy-auditor',
+              'trust-scorer', 'cascade-planner', 'temporal-reader', 'ingest-gate',
+              'conflict-triage', 'lineage-tracer', 'slo-sentinel', 'anomaly-scout',
+              'deploy-bot', 'snapshot-miner', 'provenance-bot', 'quorum-checker',
+              'rollback-agent', 'catalog-sync', 'secret-scanner', 'recall-planner',
+            ],
+          },
+          {
+            group: 'Ruling',
+            hubs: ['REPLACE · rev 4', 'CASCADE · stale'],
+            stems: [
+              'COEXIST · rev 1', 'ASK · db-dispute', 'QUARANTINE · low-trust',
+              'MODIFY · refine-patch', 'NOOP · corroborated', 'RELEASE · reviewed',
+              'UNDO · rev 5', 'KEEP_NEW · resolved', 'KEEP_OLD · preserved',
+              'KEEP_BOTH · scoped', 'NEEDS_RECOMPUTE', 'UNCERTAIN · branch',
+              'RETIRED · superseded', 'CONTESTED · open', 'CASCADE_UNDO',
+              'TRUST_CAP · 0.55', 'SCOPE_ISOLATED', 'RETENTION_LOCK',
+              'EPOCH_GUARD', 'HASH_VERIFIED',
+            ],
+          },
+        ];
+
+        const nodes = [];
+        const clusterBuckets = [];
+        const nodesPerGroup = 50;
+
+        clusterSpecs.forEach((spec, gIdx) => {
+          const bucket = [];
+          for (let i = 0; i < nodesPerGroup; i++) {
+            const id = `${spec.group.toLowerCase()}-${i + 1}`;
+            let label;
+            let weight;
+            if (i < spec.hubs.length) {
+              label = spec.hubs[i];
+              weight = 2.7 + rng() * 0.7;
+            } else if (i < 10) {
+              const stem = spec.stems[(i - spec.hubs.length) % spec.stems.length];
+              label = `${stem}`;
+              weight = 1.65 + rng() * 0.65;
+            } else {
+              const stem = spec.stems[(i - 2) % spec.stems.length];
+              const suffix = Math.floor((i - 10) / spec.stems.length) + 1;
+              label = suffix > 1 ? `${stem} #${suffix}` : `${stem} · ${gIdx + 1}.${i}`;
+              weight = 0.6 + rng() * 0.85;
+            }
+            const node = {
+              id,
+              label,
+              group: spec.group,
+              weight: Number(weight.toFixed(2)),
+            };
+            nodes.push(node);
+            bucket.push(id);
+          }
+          clusterBuckets.push(bucket);
+        });
+
+        const links = [];
+        const seenEdges = new Set();
+
+        const addLink = (sourceId, targetId, strength) => {
+          if (sourceId === targetId) return false;
+          const key = sourceId < targetId ? `${sourceId}::${targetId}` : `${targetId}::${sourceId}`;
+          if (seenEdges.has(key)) return false;
+          seenEdges.add(key);
+          links.push({
+            source: sourceId,
+            target: targetId,
+            strength: Number(Math.max(0.08, Math.min(1, strength)).toFixed(2)),
+          });
+          return true;
+        };
+
+        // Build dense galactic clusters with clear primary/secondary hubs (~480 intra-cluster links)
+        for (const bucket of clusterBuckets) {
+          const primaryA = bucket[0];
+          const primaryB = bucket[1];
+          addLink(primaryA, primaryB, 0.96);
+
+          // Connect secondary hubs (2..9) to primary hubs and adjacent secondary hubs
+          for (let i = 2; i < 10; i++) {
+            addLink(bucket[i], i % 2 === 0 ? primaryA : primaryB, 0.78 + rng() * 0.18);
+            if (rng() < 0.55) {
+              addLink(bucket[i], i % 2 === 0 ? primaryB : primaryA, 0.55 + rng() * 0.25);
+            }
+            addLink(bucket[i], bucket[2 + ((i - 1) % 8)], 0.5 + rng() * 0.25);
+          }
+
+          // Connect satellite stars (10..49) into filaments and hubs
+          for (let i = 10; i < bucket.length; i++) {
+            const hubIdx = i < 24 ? i % 2 : 2 + (i % 8);
+            addLink(bucket[i], bucket[hubIdx], 0.42 + rng() * 0.42);
+            if (i > 10 && rng() < 0.62) {
+              const peerIdx = 10 + Math.floor(rng() * (i - 10));
+              addLink(bucket[i], bucket[peerIdx], 0.22 + rng() * 0.35);
+            }
+            if (rng() < 0.35) {
+              const altHub = Math.floor(rng() * 10);
+              addLink(bucket[i], bucket[altHub], 0.3 + rng() * 0.35);
+            }
+          }
+        }
+
+        // Inter-cluster bridges (~600 total links) weaving clusters around galactic core
+        const targetTotalLinks = 600;
+        for (let g = 0; g < clusterBuckets.length; g++) {
+          const nextG = (g + 1) % clusterBuckets.length;
+          const acrossG = (g + 2) % clusterBuckets.length;
+          addLink(clusterBuckets[g][0], clusterBuckets[nextG][0], 0.72);
+          addLink(clusterBuckets[g][1], clusterBuckets[acrossG][1], 0.62);
+          for (let k = 0; k < 8; k++) {
+            const a = clusterBuckets[g][2 + Math.floor(rng() * 18)];
+            const b = clusterBuckets[nextG][2 + Math.floor(rng() * 18)];
+            addLink(a, b, 0.2 + rng() * 0.38);
+          }
+        }
+
+        let guard = 0;
+        while (links.length < targetTotalLinks && guard < 4000) {
+          guard++;
+          const gA = Math.floor(rng() * clusterBuckets.length);
+          const gB = rng() < 0.65 ? gA : Math.floor(rng() * clusterBuckets.length);
+          const idxA = Math.floor(rng() * clusterBuckets[gA].length);
+          const idxB = Math.floor(rng() * clusterBuckets[gB].length);
+          addLink(
+            clusterBuckets[gA][idxA],
+            clusterBuckets[gB][idxB],
+            gA === gB ? 0.24 + rng() * 0.46 : 0.14 + rng() * 0.32
+          );
+        }
+
+        return { nodes, links };
+      })();
+
+      /**
+       * Normalize raw DATA through DATA_FIELDS without mutating the source DATA constant.
+       */
+      function buildGraphModel(rawData, fields) {
+        const rawNodes = Array.isArray(rawData?.nodes) ? rawData.nodes : [];
+        const rawLinks = Array.isArray(rawData?.links) ? rawData.links : [];
+
+        const groupMap = new Map();
+        let nextPaletteIndex = 0;
+
+        const resolveGroupColor = (groupName) => {
+          if (Object.prototype.hasOwnProperty.call(GROUP_COLORS, groupName)) {
+            return GROUP_COLORS[groupName];
+          }
+          if (nextPaletteIndex < GROUP_PALETTE.length) {
+            return GROUP_PALETTE[nextPaletteIndex++];
+          }
+          const hue = (nextPaletteIndex++ * 137.508) % 360;
+          return `hsl(${Math.round(hue)}, 78%, 66%)`;
+        };
+
+        const idToIndex = new Map();
+        const nodes = [];
+
+        for (let i = 0; i < rawNodes.length; i++) {
+          const item = rawNodes[i];
+          if (!item || item[fields.nodeId] == null) continue;
+          const id = item[fields.nodeId];
+          if (idToIndex.has(id)) continue;
+
+          const labelRaw = item[fields.nodeLabel];
+          const label = labelRaw != null && String(labelRaw).trim() ? String(labelRaw) : String(id);
+          const groupRaw = item[fields.nodeGroup];
+          const group = groupRaw != null && String(groupRaw).trim() ? String(groupRaw) : 'Default';
+          const weightNum = Number(item[fields.nodeWeight]);
+          const weight = Number.isFinite(weightNum) ? Math.max(0.2, Math.min(10, weightNum)) : 1;
+
+          if (!groupMap.has(group)) {
+            const hex = resolveGroupColor(group);
+            groupMap.set(group, {
+              name: group,
+              colorHex: hex,
+              color: new THREE.Color(hex),
+              nodeIndices: [],
+            });
+          }
+
+          const nodeIndex = nodes.length;
+          idToIndex.set(id, nodeIndex);
+          const groupEntry = groupMap.get(group);
+          groupEntry.nodeIndices.push(nodeIndex);
+
+          nodes.push({
+            index: nodeIndex,
+            id,
+            label,
+            labelLower: label.toLowerCase(),
+            group,
+            weight,
+            degree: 0,
+            colorHex: groupEntry.colorHex,
+            color: groupEntry.color,
+            baseSize: 5,
+            baseIntensity: 1,
+            x: 0,
+            y: 0,
+            z: 0,
+          });
+        }
+
+        const neighbors = Array.from({ length: nodes.length }, () => new Set());
+        const incidentLinks = Array.from({ length: nodes.length }, () => []);
+        const links = [];
+
+        const unwrapEndpoint = (endpoint) =>
+          endpoint && typeof endpoint === 'object' ? endpoint[fields.nodeId] : endpoint;
+
+        for (let i = 0; i < rawLinks.length; i++) {
+          const item = rawLinks[i];
+          if (!item) continue;
+          const srcIdx = idToIndex.get(unwrapEndpoint(item[fields.linkSource]));
+          const dstIdx = idToIndex.get(unwrapEndpoint(item[fields.linkTarget]));
+          if (srcIdx === undefined || dstIdx === undefined || srcIdx === dstIdx) continue;
+
+          const strengthNum = Number(item[fields.linkStrength]);
+          const strength = Number.isFinite(strengthNum) ? Math.max(0.05, Math.min(1, strengthNum)) : 0.5;
+          const linkIndex = links.length;
+
+          links.push({
+            index: linkIndex,
+            sourceIndex: srcIdx,
+            targetIndex: dstIdx,
+            strength,
+            baseAlpha: 0.08 + strength * 0.42,
+          });
+
+          neighbors[srcIdx].add(dstIdx);
+          neighbors[dstIdx].add(srcIdx);
+          incidentLinks[srcIdx].push(linkIndex);
+          incidentLinks[dstIdx].push(linkIndex);
+          nodes[srcIdx].degree += 1;
+          nodes[dstIdx].degree += 1;
+        }
+
+        let maxDegree = 1;
+        for (let i = 0; i < nodes.length; i++) {
+          if (nodes[i].degree > maxDegree) maxDegree = nodes[i].degree;
+        }
+
+        for (let i = 0; i < nodes.length; i++) {
+          const n = nodes[i];
+          const hubRatio = Math.pow(n.degree / maxDegree, 0.72);
+          n.baseSize = 4.2 + n.weight * 2.4 + hubRatio * 8.6;
+          n.baseIntensity = 0.85 + hubRatio * 0.75;
+        }
+
+        return {
+          nodes,
+          links,
+          neighbors,
+          incidentLinks,
+          groups: Array.from(groupMap.values()),
+        };
+      }
+
+      const graph = buildGraphModel(DATA, DATA_FIELDS);
+
+      // ==================== SCENE ====================
+
+      const containerEl = document.getElementById('canvas-container');
+      const countsEl = document.getElementById('graph-counts');
+      const errorBannerEl = document.getElementById('error-banner');
+      const errorMessageEl = document.getElementById('error-message');
+
+      let width = window.innerWidth;
+      let height = window.innerHeight;
+      let pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color('#040814');
+
+      const camera = new THREE.PerspectiveCamera(55, width / height, 0.5, 2800);
+      const HOME_CAMERA_POS = new THREE.Vector3(0, 72, 370);
+      const HOME_TARGET = new THREE.Vector3(0, 0, 0);
+      camera.position.copy(HOME_CAMERA_POS);
+
+      let renderer;
+      try {
+        renderer = new THREE.WebGLRenderer({
+          antialias: true,
+          powerPreference: 'high-performance',
+        });
+      } catch (err) {
+        errorMessageEl.textContent =
+          err && err.message ? err.message : 'WebGL context creation failed on this device.';
+        errorBannerEl.classList.add('visible');
+        throw err;
+      }
+
+      renderer.setPixelRatio(pixelRatio);
+      renderer.setSize(width, height);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.05;
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      containerEl.appendChild(renderer.domElement);
+
+      // Subtle distant starfield (~2,000 tiny background stars)
+      const STARFIELD_COUNT = 2000;
+      const starPositions = new Float32Array(STARFIELD_COUNT * 3);
+      const starColors = new Float32Array(STARFIELD_COUNT * 3);
+      const starSizes = new Float32Array(STARFIELD_COUNT);
+      const starAlphas = new Float32Array(STARFIELD_COUNT);
+      const starPalette = [
+        new THREE.Color('#dbeafe'),
+        new THREE.Color('#bfdbfe'),
+        new THREE.Color('#a5f3fc'),
+        new THREE.Color('#e2e8f0'),
+        new THREE.Color('#ddd6fe'),
+      ];
+
+      for (let i = 0; i < STARFIELD_COUNT; i++) {
+        const u = Math.random();
+        const v = Math.random();
+        const theta = 2 * Math.PI * u;
+        const phi = Math.acos(2 * v - 1);
+        const radius = 380 + Math.random() * 680;
+        const sinPhi = Math.sin(phi);
+
+        starPositions[i * 3] = radius * sinPhi * Math.cos(theta);
+        starPositions[i * 3 + 1] = radius * Math.cos(phi);
+        starPositions[i * 3 + 2] = radius * sinPhi * Math.sin(theta);
+
+        const tint = starPalette[i % starPalette.length];
+        starColors[i * 3] = tint.r;
+        starColors[i * 3 + 1] = tint.g;
+        starColors[i * 3 + 2] = tint.b;
+
+        starSizes[i] = 1.1 + Math.random() * 2.1;
+        starAlphas[i] = 0.22 + Math.random() * 0.45;
+      }
+
+      const starGeometry = new THREE.BufferGeometry();
+      starGeometry.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+      starGeometry.setAttribute('aColor', new THREE.BufferAttribute(starColors, 3));
+      starGeometry.setAttribute('aSize', new THREE.BufferAttribute(starSizes, 1));
+      starGeometry.setAttribute('aAlpha', new THREE.BufferAttribute(starAlphas, 1));
+
+      const starMaterial = new THREE.ShaderMaterial({
+        uniforms: {
+          uPixelRatio: { value: pixelRatio },
+        },
+        vertexShader: `
+          attribute vec3 aColor;
+          attribute float aSize;
+          attribute float aAlpha;
+          uniform float uPixelRatio;
+          varying vec3 vColor;
+          varying float vAlpha;
+          void main() {
+            vColor = aColor;
+            vAlpha = aAlpha;
+            vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+            gl_Position = projectionMatrix * mvPosition;
+            gl_PointSize = clamp(aSize * uPixelRatio * (420.0 / max(-mvPosition.z, 1.0)), 1.0, 4.5 * uPixelRatio);
+          }
+        `,
+        fragmentShader: `
+          varying vec3 vColor;
+          varying float vAlpha;
+          void main() {
+            vec2 uv = gl_PointCoord - vec2(0.5);
+            float d = length(uv) * 2.0;
+            if (d > 1.0) discard;
+            float falloff = exp(-d * d * 5.2);
+            gl_FragColor = vec4(vColor, falloff * vAlpha);
+          }
+        `,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+
+      const backgroundStars = new THREE.Points(starGeometry, starMaterial);
+      scene.add(backgroundStars);
+
+      // Galaxy group holds links and nodes so idle rotation orbits the whole graph cleanly
+      const galaxyGroup = new THREE.Group();
+      scene.add(galaxyGroup);
+
+      // Link LineSegments (single draw call, per-link opacity = strength)
+      const linkCount = graph.links.length;
+      const linkPositions = new Float32Array(linkCount * 6);
+      const linkColors = new Float32Array(linkCount * 6);
+      const linkAlphas = new Float32Array(linkCount * 2);
+
+      for (let i = 0; i < linkCount; i++) {
+        const l = graph.links[i];
+        const src = graph.nodes[l.sourceIndex];
+        const dst = graph.nodes[l.targetIndex];
+
+        const cOff = i * 6;
+        linkColors[cOff] = src.color.r;
+        linkColors[cOff + 1] = src.color.g;
+        linkColors[cOff + 2] = src.color.b;
+        linkColors[cOff + 3] = dst.color.r;
+        linkColors[cOff + 4] = dst.color.g;
+        linkColors[cOff + 5] = dst.color.b;
+
+        const aOff = i * 2;
+        linkAlphas[aOff] = l.baseAlpha;
+        linkAlphas[aOff + 1] = l.baseAlpha;
+      }
+
+      const linkGeometry = new THREE.BufferGeometry();
+      linkGeometry.setAttribute('position', new THREE.BufferAttribute(linkPositions, 3));
+      linkGeometry.setAttribute('aColor', new THREE.BufferAttribute(linkColors, 3));
+      linkGeometry.setAttribute('aAlpha', new THREE.BufferAttribute(linkAlphas, 1));
+
+      const linkMaterial = new THREE.ShaderMaterial({
+        vertexShader: `
+          attribute vec3 aColor;
+          attribute float aAlpha;
+          varying vec3 vColor;
+          varying float vAlpha;
+          void main() {
+            vColor = aColor;
+            vAlpha = aAlpha;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          varying vec3 vColor;
+          varying float vAlpha;
+          void main() {
+            if (vAlpha <= 0.001) discard;
+            gl_FragColor = vec4(vColor, vAlpha);
+          }
+        `,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+
+      const linkLines = new THREE.LineSegments(linkGeometry, linkMaterial);
+      linkLines.frustumCulled = false;
+      galaxyGroup.add(linkLines);
+
+      // Node star Points (single draw call, custom radial gradient shader)
+      const nodeCount = graph.nodes.length;
+      const isDenseGraph = nodeCount > 1500;
+      const nodePositions = new Float32Array(nodeCount * 3);
+      const nodeColors = new Float32Array(nodeCount * 3);
+      const nodeSizes = new Float32Array(nodeCount);
+      const nodeIntensities = new Float32Array(nodeCount);
+      const nodeAlphas = new Float32Array(nodeCount);
+
+      for (let i = 0; i < nodeCount; i++) {
+        const n = graph.nodes[i];
+        nodeColors[i * 3] = n.color.r;
+        nodeColors[i * 3 + 1] = n.color.g;
+        nodeColors[i * 3 + 2] = n.color.b;
+        nodeSizes[i] = n.baseSize;
+        nodeIntensities[i] = n.baseIntensity;
+        nodeAlphas[i] = 1.0;
+      }
+
+      const nodeGeometry = new THREE.BufferGeometry();
+      nodeGeometry.setAttribute('position', new THREE.BufferAttribute(nodePositions, 3));
+      nodeGeometry.setAttribute('aColor', new THREE.BufferAttribute(nodeColors, 3));
+      nodeGeometry.setAttribute('aSize', new THREE.BufferAttribute(nodeSizes, 1));
+      nodeGeometry.setAttribute('aIntensity', new THREE.BufferAttribute(nodeIntensities, 1));
+      nodeGeometry.setAttribute('aAlpha', new THREE.BufferAttribute(nodeAlphas, 1));
+
+      const nodeMaterial = new THREE.ShaderMaterial({
+        uniforms: {
+          uPixelRatio: { value: pixelRatio },
+          uSizeScale: { value: isDenseGraph ? 175.0 : 210.0 },
+        },
+        vertexShader: `
+          attribute vec3 aColor;
+          attribute float aSize;
+          attribute float aIntensity;
+          attribute float aAlpha;
+          uniform float uPixelRatio;
+          uniform float uSizeScale;
+          varying vec3 vColor;
+          varying float vIntensity;
+          varying float vAlpha;
+          void main() {
+            vColor = aColor;
+            vIntensity = aIntensity;
+            vAlpha = aAlpha;
+            vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+            gl_Position = projectionMatrix * mvPosition;
+            float dist = max(-mvPosition.z, 1.0);
+            gl_PointSize = clamp(
+              aSize * uPixelRatio * (uSizeScale / dist),
+              1.5 * uPixelRatio,
+              96.0 * uPixelRatio
+            );
+          }
+        `,
+        fragmentShader: `
+          varying vec3 vColor;
+          varying float vIntensity;
+          varying float vAlpha;
+          void main() {
+            if (vAlpha <= 0.001) discard;
+            vec2 uv = gl_PointCoord - vec2(0.5);
+            float d = length(uv) * 2.0;
+            if (d >= 1.0) discard;
+            float edgeMask = smoothstep(1.0, 0.16, d);
+            float core = exp(-d * d * 14.0);
+            float body = exp(-d * d * 4.5) * 0.68 * edgeMask;
+            float halo = pow(1.0 - d, 2.6) * 0.25 * edgeMask;
+            float alpha = clamp((core + body + halo) * vAlpha, 0.0, 1.0);
+            vec3 color = mix(vColor, vec3(1.0), core * 0.72) * vIntensity;
+            gl_FragColor = vec4(color, alpha);
+          }
+        `,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+
+      const nodePoints = new THREE.Points(nodeGeometry, nodeMaterial);
+      galaxyGroup.add(nodePoints);
+
+      // Hover & selection reticle ring markers (vertex 0 = hover, vertex 1 = selected)
+      const markerPositions = new Float32Array(6);
+      const markerColors = new Float32Array(6);
+      const markerSizes = new Float32Array(2);
+      const markerAlphas = new Float32Array(2);
+
+      const markerGeometry = new THREE.BufferGeometry();
+      markerGeometry.setAttribute('position', new THREE.BufferAttribute(markerPositions, 3));
+      markerGeometry.setAttribute('aColor', new THREE.BufferAttribute(markerColors, 3));
+      markerGeometry.setAttribute('aSize', new THREE.BufferAttribute(markerSizes, 1));
+      markerGeometry.setAttribute('aAlpha', new THREE.BufferAttribute(markerAlphas, 1));
+
+      const markerMaterial = new THREE.ShaderMaterial({
+        uniforms: {
+          uPixelRatio: { value: pixelRatio },
+          uSizeScale: { value: isDenseGraph ? 175.0 : 210.0 },
+        },
+        vertexShader: `
+          attribute vec3 aColor;
+          attribute float aSize;
+          attribute float aAlpha;
+          uniform float uPixelRatio;
+          uniform float uSizeScale;
+          varying vec3 vColor;
+          varying float vAlpha;
+          void main() {
+            vColor = aColor;
+            vAlpha = aAlpha;
+            vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+            gl_Position = projectionMatrix * mvPosition;
+            float dist = max(-mvPosition.z, 1.0);
+            gl_PointSize = clamp(
+              aSize * uPixelRatio * (uSizeScale / dist),
+              14.0 * uPixelRatio,
+              140.0 * uPixelRatio
+            );
+          }
+        `,
+        fragmentShader: `
+          varying vec3 vColor;
+          varying float vAlpha;
+          void main() {
+            if (vAlpha <= 0.001) discard;
+            vec2 uv = gl_PointCoord - vec2(0.5);
+            float d = length(uv) * 2.0;
+            if (d > 1.0) discard;
+            float ring = exp(-pow((d - 0.78) * 9.0, 2.0));
+            gl_FragColor = vec4(mix(vColor, vec3(1.0), 0.35), ring * vAlpha);
+          }
+        `,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+
+      const markerPoints = new THREE.Points(markerGeometry, markerMaterial);
+      markerPoints.frustumCulled = false;
+      galaxyGroup.add(markerPoints);
+
+      // ==================== LAYOUT ====================
+
+      // Seed compact 3D spiral-arm initial positions so clusters bloom into a galaxy structure
+      const groupIndexByName = new Map(graph.groups.map((g, idx) => [g.name, idx]));
+      const totalGroups = Math.max(1, graph.groups.length);
+
+      const simNodes = graph.nodes.map((n, i) => {
+        const gIdx = groupIndexByName.get(n.group) ?? 0;
+        const baseAngle = (gIdx / totalGroups) * Math.PI * 2;
+        const radial = 12 + (i % 13) * 2.6;
+        const spiralAngle = baseAngle + radial * 0.032 + ((i % 7) - 3) * 0.14;
+        const yTilt = Math.sin(baseAngle * 2) * 14 + ((i % 11) - 5) * 2.4;
+
+        n.x = Math.cos(spiralAngle) * radial;
+        n.y = yTilt;
+        n.z = Math.sin(spiralAngle) * radial;
+
+        return {
+          index: n.index,
+          degree: n.degree,
+          x: n.x,
+          y: n.y,
+          z: n.z,
+          vx: 0,
+          vy: 0,
+          vz: 0,
+        };
+      });
+
+      const simLinks = graph.links.map((l) => ({
+        source: l.sourceIndex,
+        target: l.targetIndex,
+        strength: l.strength,
+      }));
+
+      const isLargeGraph = nodeCount > 1000;
+      const simulation = forceSimulation(simNodes, 3)
+        .force(
+          'link',
+          forceLink(simLinks)
+            .id((d) => d.index)
+            .distance((l) => 15 + (1 - l.strength) * 28)
+            .strength((l) => 0.3 + l.strength * 0.58)
+        )
+        .force(
+          'charge',
+          forceManyBody()
+            .strength((d) => -36 - Math.min(d.degree, 32) * 5.2)
+            .theta(isLargeGraph ? 0.95 : 0.82)
+            .distanceMax(isLargeGraph ? 300 : 650)
+        )
+        .force('center', forceCenter(0, 0, 0))
+        .alphaDecay(isLargeGraph ? 0.024 : 0.017)
+        .velocityDecay(0.36)
+        .stop();
+
+      const MAX_LAYOUT_TICKS = isLargeGraph ? 240 : 340;
+      const TICKS_PER_FRAME = nodeCount > 650 ? 1 : 2;
+      let layoutTicks = 0;
+      let layoutSettled = nodeCount === 0;
+
+      /**
+       * Copies simulation coordinates into typed GPU buffers without heap allocations.
+       */
+      function syncLayoutBuffers(recomputeBounds = true) {
+        for (let i = 0; i < nodeCount; i++) {
+          const sn = simNodes[i];
+          const gn = graph.nodes[i];
+          gn.x = sn.x;
+          gn.y = sn.y;
+          gn.z = sn.z;
+
+          const pOff = i * 3;
+          nodePositions[pOff] = sn.x;
+          nodePositions[pOff + 1] = sn.y;
+          nodePositions[pOff + 2] = sn.z;
+        }
+
+        for (let i = 0; i < linkCount; i++) {
+          const l = graph.links[i];
+          const src = simNodes[l.sourceIndex];
+          const dst = simNodes[l.targetIndex];
+          const pOff = i * 6;
+          linkPositions[pOff] = src.x;
+          linkPositions[pOff + 1] = src.y;
+          linkPositions[pOff + 2] = src.z;
+          linkPositions[pOff + 3] = dst.x;
+          linkPositions[pOff + 4] = dst.y;
+          linkPositions[pOff + 5] = dst.z;
+        }
+
+        nodeGeometry.attributes.position.needsUpdate = true;
+        linkGeometry.attributes.position.needsUpdate = true;
+        if (recomputeBounds) {
+          nodeGeometry.computeBoundingSphere();
+        }
+      }
+
+      if (!layoutSettled) {
+        simulation.tick(1);
+        layoutTicks = 1;
+        syncLayoutBuffers();
+      }
+
+      // ==================== BLOOM ====================
+
+      const composer = new EffectComposer(renderer);
+      composer.setPixelRatio(pixelRatio);
+      composer.setSize(width, height);
+
+      const renderPass = new RenderPass(scene, camera);
+      composer.addPass(renderPass);
+
+      const bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(width * pixelRatio, height * pixelRatio),
+        1.2, // strength
+        0.6, // radius
+        0.1  // threshold
+      );
+      composer.addPass(bloomPass);
+
+      const outputPass = new OutputPass();
+      composer.addPass(outputPass);
+
+      const bloomSliderEl = document.getElementById('bloom-strength');
+      const bloomValueEl = document.getElementById('bloom-value');
+
+      bloomSliderEl.addEventListener('input', () => {
+        const val = Number(bloomSliderEl.value);
+        bloomPass.strength = val;
+        bloomValueEl.textContent = val.toFixed(2);
+      });
+
+      // ==================== INTERACTION ====================
+
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.06;
+      controls.rotateSpeed = 0.65;
+      controls.zoomSpeed = 0.9;
+      controls.panSpeed = 0.7;
+      controls.minDistance = 12;
+      controls.maxDistance = 650;
+
+      const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const searchInputEl = document.getElementById('node-search');
+      const searchResultsEl = document.getElementById('search-results');
+      const focusBannerEl = document.getElementById('focus-banner');
+      const focusDotEl = document.getElementById('focus-dot');
+      const focusLabelEl = document.getElementById('focus-label');
+      const focusMetaEl = document.getElementById('focus-meta');
+      const clearFocusBtn = document.getElementById('clear-focus');
+      const resetViewBtn = document.getElementById('reset-view');
+      const legendListEl = document.getElementById('legend-list');
+      const tooltipEl = document.getElementById('node-tooltip');
+      const tooltipDotEl = document.getElementById('tooltip-dot');
+      const tooltipLabelEl = document.getElementById('tooltip-label');
+      const tooltipGroupEl = document.getElementById('tooltip-group');
+      const tooltipDegreeEl = document.getElementById('tooltip-degree');
+      const srStatusEl = document.getElementById('sr-status');
+
+      countsEl.textContent = `${nodeCount.toLocaleString()} nodes · ${linkCount.toLocaleString()} links`;
+
+      // Populate bottom-left legend cleanly via DOM APIs (no HTML interpolation)
+      const legendButtons = new Map();
+      for (const grp of graph.groups) {
+        const li = document.createElement('li');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'legend-btn';
+        btn.setAttribute('aria-pressed', 'false');
+
+        const dot = document.createElement('span');
+        dot.className = 'swatch-dot';
+        dot.style.backgroundColor = grp.colorHex;
+        dot.style.boxShadow = `0 0 8px ${grp.colorHex}`;
+
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'legend-name';
+        nameSpan.textContent = grp.name;
+
+        const countSpan = document.createElement('span');
+        countSpan.className = 'legend-count';
+        countSpan.textContent = String(grp.nodeIndices.length);
+
+        btn.append(dot, nameSpan, countSpan);
+        btn.addEventListener('click', () => {
+          if (activeGroupFilter === grp.name) {
+            resetSelectionAndView(false);
+          } else {
+            focusGroup(grp.name);
+          }
+        });
+
+        li.appendChild(btn);
+        legendListEl.appendChild(li);
+        legendButtons.set(grp.name, btn);
+      }
+
+      const raycaster = new THREE.Raycaster();
+      const pointerNdc = new THREE.Vector2(-99, -99);
+      const pointerScreen = { x: 0, y: 0 };
+      const pointerDownPos = { x: 0, y: 0 };
+      const tempVecA = new THREE.Vector3();
+      const tempVecB = new THREE.Vector3();
+
+      let hoveredIndex = null;
+      let selectedIndex = null;
+      let activeGroupFilter = null;
+      let isOrbiting = false;
+      let isPointerDown = false;
+      let pointerInsideCanvas = false;
+      let pointerDirty = false;
+      let lastInteractionTime = -10000;
+      let activeFlight = null;
+      let searchMatches = [];
+      let activeSearchOption = -1;
+
+      function getNodeWorldPosition(index, outVec) {
+        const n = graph.nodes[index];
+        galaxyGroup.updateMatrixWorld();
+        return outVec.set(n.x, n.y, n.z).applyMatrix4(galaxyGroup.matrixWorld);
+      }
+
+      function updateMarkerPoint(slotIndex, nodeIndex, scaleFactor, alpha) {
+        if (nodeIndex === null || nodeIndex === undefined) {
+          markerAlphas[slotIndex] = 0.0;
+          markerGeometry.attributes.aAlpha.needsUpdate = true;
+          return;
+        }
+        const n = graph.nodes[nodeIndex];
+        const pOff = slotIndex * 3;
+        markerPositions[pOff] = n.x;
+        markerPositions[pOff + 1] = n.y;
+        markerPositions[pOff + 2] = n.z;
+        markerColors[pOff] = n.color.r;
+        markerColors[pOff + 1] = n.color.g;
+        markerColors[pOff + 2] = n.color.b;
+        markerSizes[slotIndex] = n.baseSize * scaleFactor;
+        markerAlphas[slotIndex] = alpha;
+
+        markerGeometry.attributes.position.needsUpdate = true;
+        markerGeometry.attributes.aColor.needsUpdate = true;
+        markerGeometry.attributes.aSize.needsUpdate = true;
+        markerGeometry.attributes.aAlpha.needsUpdate = true;
+      }
+
+      function syncMarkers() {
+        updateMarkerPoint(0, hoveredIndex !== selectedIndex ? hoveredIndex : null, 1.9, 0.72);
+        updateMarkerPoint(1, selectedIndex, 2.25, 0.95);
+      }
+
+      function applyDefaultVisualState() {
+        for (let i = 0; i < nodeCount; i++) {
+          const n = graph.nodes[i];
+          nodeSizes[i] = n.baseSize;
+          nodeIntensities[i] = n.baseIntensity;
+          nodeAlphas[i] = 1.0;
+        }
+        for (let i = 0; i < linkCount; i++) {
+          const a = graph.links[i].baseAlpha;
+          linkAlphas[i * 2] = a;
+          linkAlphas[i * 2 + 1] = a;
+        }
+        nodeGeometry.attributes.aSize.needsUpdate = true;
+        nodeGeometry.attributes.aIntensity.needsUpdate = true;
+        nodeGeometry.attributes.aAlpha.needsUpdate = true;
+        linkGeometry.attributes.aAlpha.needsUpdate = true;
+      }
+
+      function applyNodeIsolation(centerIdx) {
+        const directNeighbors = graph.neighbors[centerIdx];
+        const incidentSet = new Set(graph.incidentLinks[centerIdx]);
+
+        for (let i = 0; i < nodeCount; i++) {
+          const n = graph.nodes[i];
+          if (i === centerIdx) {
+            nodeSizes[i] = n.baseSize * 1.28;
+            nodeIntensities[i] = Math.min(1.8, n.baseIntensity * 1.22);
+            nodeAlphas[i] = 1.0;
+          } else if (directNeighbors.has(i)) {
+            nodeSizes[i] = n.baseSize * 1.14;
+            nodeIntensities[i] = Math.min(1.5, n.baseIntensity * 1.1);
+            nodeAlphas[i] = 1.0;
+          } else {
+            nodeSizes[i] = n.baseSize * 0.85;
+            nodeIntensities[i] = n.baseIntensity * 0.35;
+            nodeAlphas[i] = 0.09;
+          }
+        }
+
+        for (let i = 0; i < linkCount; i++) {
+          const l = graph.links[i];
+          let alpha = 0.025;
+          if (incidentSet.has(i)) {
+            alpha = 0.55 + l.strength * 0.45;
+          } else if (directNeighbors.has(l.sourceIndex) && directNeighbors.has(l.targetIndex)) {
+            alpha = 0.14 + l.strength * 0.14;
+          }
+          linkAlphas[i * 2] = alpha;
+          linkAlphas[i * 2 + 1] = alpha;
+        }
+
+        nodeGeometry.attributes.aSize.needsUpdate = true;
+        nodeGeometry.attributes.aIntensity.needsUpdate = true;
+        nodeGeometry.attributes.aAlpha.needsUpdate = true;
+        linkGeometry.attributes.aAlpha.needsUpdate = true;
+      }
+
+      function applyGroupIsolation(groupName) {
+        for (let i = 0; i < nodeCount; i++) {
+          const n = graph.nodes[i];
+          if (n.group === groupName) {
+            nodeSizes[i] = n.baseSize * 1.15;
+            nodeIntensities[i] = n.baseIntensity * 1.25;
+            nodeAlphas[i] = 1.0;
+          } else {
+            nodeSizes[i] = n.baseSize * 0.85;
+            nodeIntensities[i] = n.baseIntensity * 0.35;
+            nodeAlphas[i] = 0.09;
+          }
+        }
+
+        for (let i = 0; i < linkCount; i++) {
+          const l = graph.links[i];
+          const srcIn = graph.nodes[l.sourceIndex].group === groupName;
+          const dstIn = graph.nodes[l.targetIndex].group === groupName;
+          const alpha = srcIn && dstIn ? 0.35 + l.strength * 0.5 : srcIn || dstIn ? 0.08 : 0.02;
+          linkAlphas[i * 2] = alpha;
+          linkAlphas[i * 2 + 1] = alpha;
+        }
+
+        nodeGeometry.attributes.aSize.needsUpdate = true;
+        nodeGeometry.attributes.aIntensity.needsUpdate = true;
+        nodeGeometry.attributes.aAlpha.needsUpdate = true;
+        linkGeometry.attributes.aAlpha.needsUpdate = true;
+      }
+
+      function updateLegendButtons() {
+        for (const [name, btn] of legendButtons.entries()) {
+          btn.setAttribute('aria-pressed', String(activeGroupFilter === name));
+        }
+      }
+
+      function startFlightToNode(idx) {
+        const worldPos = getNodeWorldPosition(idx, tempVecA);
+        const offset = tempVecB.subVectors(camera.position, controls.target);
+        if (offset.lengthSq() < 1e-4) {
+          offset.set(0.25, 0.2, 0.94);
+        }
+        offset.normalize();
+
+        const focusDistance = Math.max(30, Math.min(72, 34 + graph.nodes[idx].baseSize * 1.5));
+        offset.multiplyScalar(focusDistance);
+
+        activeFlight = {
+          nodeIndex: idx,
+          startTime: performance.now(),
+          duration: prefersReducedMotion ? 1 : 850,
+          startCamPos: camera.position.clone(),
+          startTarget: controls.target.clone(),
+          offset: offset.clone(),
+          endTarget: worldPos.clone(),
+          endCamPos: worldPos.clone().add(offset),
+        };
+      }
+
+      function startFlightToOverview(useHomeCamera) {
+        const endCamPos = useHomeCamera
+          ? HOME_CAMERA_POS.clone()
+          : (() => {
+              const dir = tempVecA.subVectors(camera.position, controls.target);
+              if (dir.lengthSq() < 1e-4) return HOME_CAMERA_POS.clone();
+              const dist = Math.max(dir.length(), 350);
+              return dir.normalize().multiplyScalar(dist);
+            })();
+
+        activeFlight = {
+          nodeIndex: null,
+          startTime: performance.now(),
+          duration: prefersReducedMotion ? 1 : 750,
+          startCamPos: camera.position.clone(),
+          startTarget: controls.target.clone(),
+          offset: null,
+          endTarget: HOME_TARGET.clone(),
+          endCamPos,
+        };
+      }
+
+      function focusNode(idx) {
+        if (idx < 0 || idx >= nodeCount) return;
+        selectedIndex = idx;
+        activeGroupFilter = null;
+        updateLegendButtons();
+        applyNodeIsolation(idx);
+        syncMarkers();
+
+        const n = graph.nodes[idx];
+        focusDotEl.style.backgroundColor = n.colorHex;
+        focusDotEl.style.boxShadow = `0 0 8px ${n.colorHex}`;
+        focusLabelEl.textContent = n.label;
+        focusMetaEl.textContent = `${n.group} · ${n.degree} ${n.degree === 1 ? 'connection' : 'connections'}`;
+        focusBannerEl.hidden = false;
+
+        srStatusEl.textContent = `Focused ${n.label} in group ${n.group} with ${n.degree} connections.`;
+        lastInteractionTime = performance.now();
+        startFlightToNode(idx);
+      }
+
+      function focusGroup(groupName) {
+        const grp = graph.groups.find((g) => g.name === groupName);
+        if (!grp) return;
+
+        selectedIndex = null;
+        activeGroupFilter = groupName;
+        updateLegendButtons();
+        applyGroupIsolation(groupName);
+        syncMarkers();
+
+        focusDotEl.style.backgroundColor = grp.colorHex;
+        focusDotEl.style.boxShadow = `0 0 8px ${grp.colorHex}`;
+        focusLabelEl.textContent = `${grp.name} cluster`;
+        focusMetaEl.textContent = `${grp.nodeIndices.length} nodes highlighted`;
+        focusBannerEl.hidden = false;
+
+        srStatusEl.textContent = `Highlighted ${grp.name} cluster with ${grp.nodeIndices.length} nodes.`;
+        lastInteractionTime = performance.now();
+      }
+
+      function resetSelectionAndView(useHomeCamera = false) {
+        const hadState = selectedIndex !== null || activeGroupFilter !== null;
+        selectedIndex = null;
+        activeGroupFilter = null;
+        updateLegendButtons();
+        applyDefaultVisualState();
+        syncMarkers();
+        focusBannerEl.hidden = true;
+
+        if (hadState || useHomeCamera) {
+          srStatusEl.textContent = 'View reset to full Meshno galaxy.';
+          startFlightToOverview(useHomeCamera);
+        }
+      }
+
+      function positionTooltip(x, y) {
+        const margin = 14;
+        const rect = tooltipEl.getBoundingClientRect();
+        const maxX = window.innerWidth - rect.width - margin;
+        const maxY = window.innerHeight - rect.height - margin;
+        const px = Math.min(Math.max(margin, x + 16), Math.max(margin, maxX));
+        const py = Math.min(Math.max(margin, y + 16), Math.max(margin, maxY));
+        tooltipEl.style.transform = `translate3d(${Math.round(px)}px, ${Math.round(py)}px, 0)`;
+      }
+
+      function setHoveredNode(idx) {
+        if (idx === hoveredIndex) return;
+        hoveredIndex = idx;
+
+        if (idx === null) {
+          tooltipEl.classList.remove('visible');
+          tooltipEl.setAttribute('aria-hidden', 'true');
+          containerEl.classList.remove('is-hovering');
+        } else {
+          const n = graph.nodes[idx];
+          tooltipDotEl.style.backgroundColor = n.colorHex;
+          tooltipDotEl.style.boxShadow = `0 0 8px ${n.colorHex}`;
+          tooltipLabelEl.textContent = n.label;
+          tooltipGroupEl.textContent = n.group;
+          tooltipDegreeEl.textContent = `${n.degree} ${n.degree === 1 ? 'link' : 'links'}`;
+          tooltipEl.classList.add('visible');
+          tooltipEl.setAttribute('aria-hidden', 'false');
+          containerEl.classList.add('is-hovering');
+          positionTooltip(pointerScreen.x, pointerScreen.y);
+        }
+
+        syncMarkers();
+      }
+
+      function pickStarAtPointer() {
+        const camDist = camera.position.distanceTo(controls.target);
+        raycaster.params.Points.threshold = Math.min(12, Math.max(2.2, camDist * 0.02));
+        raycaster.setFromCamera(pointerNdc, camera);
+        const hits = raycaster.intersectObject(nodePoints, false);
+        if (!hits.length) return null;
+
+        let bestIdx = hits[0].index;
+        let bestScore = Infinity;
+        for (let i = 0; i < hits.length; i++) {
+          const h = hits[i];
+          const sizeFactor = 0.65 + (graph.nodes[h.index]?.baseSize || 5) * 0.06;
+          const score = (h.distanceToRay / sizeFactor) + h.distance * 0.0025;
+          if (score < bestScore) {
+            bestScore = score;
+            bestIdx = h.index;
+          }
+        }
+        return bestIdx;
+      }
+
+      // OrbitControls interaction tracking
+      controls.addEventListener('start', () => {
+        isOrbiting = true;
+        activeFlight = null;
+        lastInteractionTime = performance.now();
+        setHoveredNode(null);
+      });
+
+      controls.addEventListener('end', () => {
+        isOrbiting = false;
+        lastInteractionTime = performance.now();
+      });
+
+      // Pointer hover and click detection on canvas
+      renderer.domElement.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        isPointerDown = true;
+        pointerDownPos.x = e.clientX;
+        pointerDownPos.y = e.clientY;
+        lastInteractionTime = performance.now();
+      });
+
+      window.addEventListener('pointerup', (e) => {
+        if (e.button !== 0 || !isPointerDown) return;
+        isPointerDown = false;
+
+        if (e.target !== renderer.domElement) return;
+        const moved = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+        if (moved >= 5) return;
+
+        const rect = renderer.domElement.getBoundingClientRect();
+        pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+        const clickedIdx = pickStarAtPointer();
+        if (clickedIdx !== null) {
+          focusNode(clickedIdx);
+        } else if (selectedIndex !== null || activeGroupFilter !== null) {
+          resetSelectionAndView(false);
+        }
+      });
+
+      window.addEventListener('pointermove', (e) => {
+        if (e.target !== renderer.domElement) {
+          pointerInsideCanvas = false;
+          pointerDirty = false;
+          setHoveredNode(null);
+          return;
+        }
+
+        const rect = renderer.domElement.getBoundingClientRect();
+        pointerInsideCanvas = true;
+        pointerScreen.x = e.clientX;
+        pointerScreen.y = e.clientY;
+        pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+        pointerDirty = true;
+
+        if (hoveredIndex !== null && !isOrbiting) {
+          positionTooltip(pointerScreen.x, pointerScreen.y);
+        }
+      });
+
+      renderer.domElement.addEventListener('pointerleave', () => {
+        pointerInsideCanvas = false;
+        pointerDirty = false;
+        setHoveredNode(null);
+      });
+
+      // Search box filtering & keyboard navigation
+      function closeSearchResults() {
+        searchResultsEl.hidden = true;
+        searchResultsEl.replaceChildren();
+        searchInputEl.setAttribute('aria-expanded', 'false');
+        searchInputEl.removeAttribute('aria-activedescendant');
+        activeSearchOption = -1;
+      }
+
+      function renderSearchResults(queryRaw) {
+        const query = queryRaw.trim().toLowerCase();
+        if (!query) {
+          searchMatches = [];
+          closeSearchResults();
+          return;
+        }
+
+        const scored = [];
+        for (let i = 0; i < nodeCount; i++) {
+          const n = graph.nodes[i];
+          const pos = n.labelLower.indexOf(query);
+          if (pos === -1) continue;
+          const rank = pos === 0 ? 0 : 1;
+          scored.push({ node: n, rank });
+        }
+
+        scored.sort((a, b) => {
+          if (a.rank !== b.rank) return a.rank - b.rank;
+          return b.node.degree - a.node.degree;
+        });
+
+        searchMatches = scored.slice(0, 12).map((entry) => entry.node);
+        searchResultsEl.replaceChildren();
+        activeSearchOption = searchMatches.length ? 0 : -1;
+
+        if (!searchMatches.length) {
+          const emptyLi = document.createElement('li');
+          emptyLi.className = 'search-empty';
+          emptyLi.textContent = 'No matching nodes';
+          searchResultsEl.appendChild(emptyLi);
+        } else {
+          searchMatches.forEach((n, idx) => {
+            const li = document.createElement('li');
+            li.role = 'presentation';
+
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.id = `search-opt-${idx}`;
+            btn.className = 'search-option';
+            btn.setAttribute('role', 'option');
+            btn.setAttribute('aria-selected', String(idx === activeSearchOption));
+
+            const dot = document.createElement('span');
+            dot.className = 'swatch-dot';
+            dot.style.backgroundColor = n.colorHex;
+
+            const labelSpan = document.createElement('span');
+            labelSpan.className = 'search-option-label';
+            labelSpan.textContent = n.label;
+
+            const metaSpan = document.createElement('span');
+            metaSpan.className = 'search-option-meta';
+            metaSpan.textContent = `${n.group} · ${n.degree}`;
+
+            btn.append(dot, labelSpan, metaSpan);
+            btn.addEventListener('click', () => {
+              searchInputEl.value = n.label;
+              closeSearchResults();
+              searchInputEl.blur();
+              focusNode(n.index);
+            });
+
+            li.appendChild(btn);
+            searchResultsEl.appendChild(li);
+          });
+        }
+
+        searchResultsEl.hidden = false;
+        searchInputEl.setAttribute('aria-expanded', 'true');
+        if (activeSearchOption >= 0) {
+          searchInputEl.setAttribute('aria-activedescendant', `search-opt-${activeSearchOption}`);
+        }
+      }
+
+      function updateActiveSearchOption(nextIdx) {
+        if (!searchMatches.length) return;
+        const clamped = (nextIdx + searchMatches.length) % searchMatches.length;
+        const buttons = searchResultsEl.querySelectorAll('.search-option');
+        buttons.forEach((btn, idx) => {
+          btn.setAttribute('aria-selected', String(idx === clamped));
+        });
+        activeSearchOption = clamped;
+        const activeBtn = buttons[clamped];
+        if (activeBtn) {
+          searchInputEl.setAttribute('aria-activedescendant', activeBtn.id);
+          activeBtn.scrollIntoView({ block: 'nearest' });
+        }
+      }
+
+      searchInputEl.addEventListener('input', () => {
+        renderSearchResults(searchInputEl.value);
+      });
+
+      searchInputEl.addEventListener('focus', () => {
+        if (searchInputEl.value.trim()) {
+          renderSearchResults(searchInputEl.value);
+        }
+      });
+
+      searchInputEl.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          updateActiveSearchOption(activeSearchOption + 1);
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          updateActiveSearchOption(activeSearchOption - 1);
+        } else if (e.key === 'Enter') {
+          if (searchMatches.length) {
+            e.preventDefault();
+            const picked = searchMatches[Math.max(0, activeSearchOption)];
+            searchInputEl.value = picked.label;
+            closeSearchResults();
+            searchInputEl.blur();
+            focusNode(picked.index);
+          }
+        } else if (e.key === 'Escape') {
+          closeSearchResults();
+          searchInputEl.blur();
+        }
+      });
+
+      document.addEventListener('pointerdown', (e) => {
+        if (!e.target.closest('.search-wrap')) {
+          closeSearchResults();
+        }
+      });
+
+      clearFocusBtn.addEventListener('click', () => {
+        searchInputEl.value = '';
+        closeSearchResults();
+        resetSelectionAndView(false);
+      });
+
+      resetViewBtn.addEventListener('click', () => {
+        searchInputEl.value = '';
+        closeSearchResults();
+        resetSelectionAndView(true);
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          closeSearchResults();
+          if (selectedIndex !== null || activeGroupFilter !== null) {
+            resetSelectionAndView(false);
+          }
+        } else if (
+          (e.key === 'r' || e.key === 'R') &&
+          document.activeElement !== searchInputEl &&
+          !e.metaKey &&
+          !e.ctrlKey &&
+          !e.altKey
+        ) {
+          resetSelectionAndView(true);
+        }
+      });
+
+      // Resize handler updating camera, renderer, composer, bloom pass, and pixel ratio
+      function handleResize() {
+        width = window.innerWidth;
+        height = window.innerHeight;
+        pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+
+        camera.aspect = width / height;
+        camera.updateProjectionMatrix();
+
+        renderer.setPixelRatio(pixelRatio);
+        renderer.setSize(width, height);
+
+        composer.setPixelRatio(pixelRatio);
+        composer.setSize(width, height);
+        bloomPass.resolution.set(width * pixelRatio, height * pixelRatio);
+
+        nodeMaterial.uniforms.uPixelRatio.value = pixelRatio;
+        markerMaterial.uniforms.uPixelRatio.value = pixelRatio;
+        starMaterial.uniforms.uPixelRatio.value = pixelRatio;
+      }
+
+      window.addEventListener('resize', handleResize);
+
+      // ==================== ANIMATION LOOP ====================
+
+      let prevTime = performance.now();
+
+      function animate(now) {
+        requestAnimationFrame(animate);
+
+        const delta = Math.min((now - prevTime) / 1000, 0.05);
+        prevTime = now;
+
+        // 1. Step 3D force-directed layout until cooled down
+        if (!layoutSettled) {
+          simulation.tick(TICKS_PER_FRAME);
+          layoutTicks += TICKS_PER_FRAME;
+          const isFinalTick =
+            simulation.alpha() <= simulation.alphaMin() || layoutTicks >= MAX_LAYOUT_TICKS;
+          syncLayoutBuffers(isFinalTick || !isDenseGraph || layoutTicks % 8 === 0);
+          if (selectedIndex !== null || hoveredIndex !== null) {
+            syncMarkers();
+          }
+
+          if (isFinalTick) {
+            layoutSettled = true;
+            simulation.stop();
+            linkLines.frustumCulled = true;
+            linkGeometry.computeBoundingSphere();
+          }
+        }
+
+        // 2. Smoothly animate camera flight to selected node or overview
+        if (activeFlight) {
+          if (activeFlight.nodeIndex !== null) {
+            getNodeWorldPosition(activeFlight.nodeIndex, activeFlight.endTarget);
+            activeFlight.endCamPos.copy(activeFlight.endTarget).add(activeFlight.offset);
+          }
+          const t = Math.min(1, (now - activeFlight.startTime) / activeFlight.duration);
+          const eased = 1 - Math.pow(1 - t, 3);
+          camera.position.lerpVectors(activeFlight.startCamPos, activeFlight.endCamPos, eased);
+          controls.target.lerpVectors(activeFlight.startTarget, activeFlight.endTarget, eased);
+          if (t >= 1) {
+            activeFlight = null;
+          }
+        }
+
+        // 3. Slow idle galaxy rotation (stops whenever the user interacts or inspects a cluster)
+        const canIdleRotate =
+          !prefersReducedMotion &&
+          !isOrbiting &&
+          !isPointerDown &&
+          !activeFlight &&
+          selectedIndex === null &&
+          activeGroupFilter === null &&
+          document.activeElement !== searchInputEl &&
+          now - lastInteractionTime > 2200;
+
+        if (canIdleRotate) {
+          galaxyGroup.rotation.y += delta * 0.055;
+          backgroundStars.rotation.y += delta * 0.008;
+        }
+
+        // 4. Raycast against node Points on pointer movement
+        if (pointerDirty && pointerInsideCanvas && !isOrbiting && !isPointerDown) {
+          pointerDirty = false;
+          setHoveredNode(pickStarAtPointer());
+        }
+
+        controls.update();
+        composer.render();
+      }
+
+      requestAnimationFrame(animate);
+    </script>
+  </body>
+</html>

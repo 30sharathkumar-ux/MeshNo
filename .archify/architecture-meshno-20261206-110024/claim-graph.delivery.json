@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "ca0affc7-e172-4c2d-9a0e-3bf05afae4e6",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "C:\\Users\\30sha\\OneDrive\\Desktop\\spectov hackthon\\.archify\\architecture-meshno-20261206-110024\\claim-graph.json",
+  "output": "C:\\Users\\30sha\\OneDrive\\Desktop\\spectov hackthon\\.archify\\architecture-meshno-20261206-110024\\claim-graph.html",
+  "specification": {
+    "sha256": "cfc7fbe665698b3e21163f7b4eb0db93372123b257664ff69b60cd156aa5f786",
+    "bytes": 4730
+  },
+  "artifact": {
+    "sha256": "5d116bab5879ebaa98c5fa174fb51158e82ef045c9585b9aa947e14c006fc930",
+    "bytes": 951351
+  }
+}

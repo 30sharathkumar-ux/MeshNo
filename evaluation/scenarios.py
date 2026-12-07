@@ -161,3 +161,37 @@ for name, slot, first, challenger, weight, stale in (
             ),
         ),
     )
+
+
+REGIONAL_DB = SlotKey.from_parts("server b", "db_engine", {"region": "west"})
+ADDITIONAL_CASES = (
+    Case(
+        "regional-migration",
+        (
+            Write("catalog", REGIONAL_DB, "postgres", 10, 12, "catalog"),
+            Write("cutover", REGIONAL_DB, "mysql", 30, 40, "release-log"),
+        ),
+        ("COEXIST", "REPLACE"),
+        (
+            Probe("history", REGIONAL_DB, ("postgres",), 30, 39),
+            Probe("history", REGIONAL_DB, ("mysql",), 30, 40),
+            Probe("current", REGIONAL_DB, ("mysql",)),
+            Probe("provenance", REGIONAL_DB, ("ops/release-log",)),
+        ),
+    ),
+    Case(
+        "regional-disagreement",
+        (
+            Write("inventory", REGIONAL_DB, "sqlite", 20, 24, "inventory"),
+            Write("inspection", REGIONAL_DB, "redis", 20, 28, "inspection"),
+        ),
+        ("COEXIST", "ASK"),
+        (
+            Probe("history", REGIONAL_DB, ("sqlite",), 20, 27),
+            Probe("current", REGIONAL_DB, ("sqlite",)),
+            Probe("disclosure", REGIONAL_DB, ("inspection", "inventory")),
+            Probe("provenance", REGIONAL_DB, ("ops/inventory",)),
+        ),
+    ),
+)
+CASES += ADDITIONAL_CASES

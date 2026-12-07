@@ -107,6 +107,9 @@ class LatestWins:
         self.append = append
         self.rows: dict[SlotKey, list[Write]] = {}
 
+    def winner(self, eligible: list[Write]) -> Write:
+        return eligible[-1]
+
     def ingest(self, event: Write) -> str:
         rows = self.rows.setdefault(event.slot, [])
         # Normalize the observable outcome to the same decision vocabulary.
@@ -123,10 +126,30 @@ class LatestWins:
         eligible = [r for r in self.rows.get(slot, []) if r.valid <= valid and r.recorded <= known]
         if not eligible or metric in {"disclosure", "stale"}:
             return ()
-        winner = eligible[-1]
+        winner = self.winner(eligible)
         if metric == "provenance":
             return tuple(sorted({evidence(r) for r in eligible if r.value == winner.value}))
         return (winner.value,)
+
+
+class EffectiveTime(LatestWins):
+    """Keep every report. Break effective-time ties by recorded time, then greatest ID."""
+
+    def __init__(self) -> None:
+        super().__init__(append=True)
+
+    def winner(self, eligible: list[Write]) -> Write:
+        return max(eligible, key=lambda row: (row.valid, row.recorded, row.id))
+
+    def ingest(self, event: Write) -> str:
+        rows = self.rows.setdefault(event.slot, [])
+        previous = self.winner(rows) if rows else None
+        rows.append(event)
+        if previous is None:
+            return "COEXIST"
+        if previous.value == event.value:
+            return "NOOP"
+        return "REPLACE" if self.winner(rows) == event else "COEXIST"
 
 
 class RulesLite(LatestWins):

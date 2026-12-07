@@ -1,0 +1,203 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Meshno claim graph",
+    "locale": "en",
+    "output": ".archify/architecture-meshno-20261206-110024/claim-graph.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/30sharathkumar-ux/MeshNo.git",
+      "revision": "06b5f468931e664fc5f94fabe4352874b2ea6f47"
+    },
+    "parentHref": "meshno.html"
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "claim",
+      "type": "database",
+      "label": "Claim",
+      "sublabel": "Value and time window",
+      "sources": [
+        {
+          "path": "docs/schema.md",
+          "line": 16
+        }
+      ],
+      "explanation": "A claim describes one entity, predicate and canonical scope. Valid intervals are start-inclusive and end-exclusive."
+    },
+    {
+      "id": "entity",
+      "type": "database",
+      "label": "Entity",
+      "sublabel": "Subject of the assertion",
+      "sources": [
+        {
+          "path": "docs/schema.md",
+          "line": 15
+        }
+      ],
+      "explanation": "An entity is the project or other subject described."
+    },
+    {
+      "id": "predicate",
+      "type": "database",
+      "label": "Predicate",
+      "sublabel": "Type and cardinality",
+      "sources": [
+        {
+          "path": "docs/schema.md",
+          "line": 20
+        }
+      ],
+      "explanation": "The predicate definition constrains values and scope dimensions."
+    },
+    {
+      "id": "agent",
+      "type": "database",
+      "label": "Agent",
+      "sublabel": "Asserting identity",
+      "sources": [
+        {
+          "path": "docs/schema.md",
+          "line": 18
+        }
+      ],
+      "explanation": "Each assertion records the contributing agent."
+    },
+    {
+      "id": "source",
+      "type": "database",
+      "label": "Evidence",
+      "sublabel": "Document or message",
+      "sources": [
+        {
+          "path": "docs/schema.md",
+          "line": 17
+        }
+      ],
+      "explanation": "Evidence retains the source kind and source ID."
+    },
+    {
+      "id": "ruling",
+      "type": "database",
+      "label": "Ruling",
+      "sublabel": "Reasons and policy version",
+      "sources": [
+        {
+          "path": "docs/schema.md",
+          "line": 19
+        }
+      ],
+      "explanation": "A ruling explains the decision and records the applied policy."
+    },
+    {
+      "id": "prior",
+      "type": "database",
+      "label": "Earlier claim",
+      "sublabel": "Supersession or refinement",
+      "sources": [
+        {
+          "path": "docs/schema.md",
+          "line": 51
+        }
+      ],
+      "explanation": "RETIRES and REFINES preserve the predecessor and its lineage."
+    },
+    {
+      "id": "dispute",
+      "type": "database",
+      "label": "Disputed claim",
+      "sublabel": "Unresolved alternative",
+      "sources": [
+        {
+          "path": "docs/schema.md",
+          "line": 53
+        }
+      ],
+      "explanation": "The conflict relationship records its review status."
+    },
+    {
+      "id": "support",
+      "type": "database",
+      "label": "Supporting claim",
+      "sublabel": "Weighted dependency",
+      "sources": [
+        {
+          "path": "docs/schema.md",
+          "line": 54
+        }
+      ],
+      "explanation": "A dependent points to its support. Cascades traverse toward dependents when support changes."
+    }
+  ],
+  "connections": [
+    {
+      "id": "claim-entity",
+      "from": "claim",
+      "to": "entity",
+      "label": "ABOUT"
+    },
+    {
+      "id": "claim-predicate",
+      "from": "claim",
+      "to": "predicate",
+      "label": "USES_PREDICATE"
+    },
+    {
+      "id": "claim-agent",
+      "from": "claim",
+      "to": "agent",
+      "label": "ASSERTED_BY"
+    },
+    {
+      "id": "claim-source",
+      "from": "claim",
+      "to": "source",
+      "label": "DERIVED_FROM"
+    },
+    {
+      "id": "claim-ruling",
+      "from": "claim",
+      "to": "ruling",
+      "label": "RULED_BY"
+    },
+    {
+      "id": "claim-prior",
+      "from": "claim",
+      "to": "prior",
+      "label": "RETIRES / REFINES"
+    },
+    {
+      "id": "claim-dispute",
+      "from": "claim",
+      "to": "dispute",
+      "label": "CONFLICTS_WITH"
+    },
+    {
+      "id": "claim-support",
+      "from": "claim",
+      "to": "support",
+      "label": "DEPENDS_ON"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Valid time",
+      "items": [
+        "Which value applied on the requested date?"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Recorded time",
+      "items": [
+        "Which revision was known by the cutoff? Audit history preserves earlier views."
+      ]
+    }
+  ]
+}
